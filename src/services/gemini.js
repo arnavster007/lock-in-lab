@@ -1,7 +1,7 @@
 import { findMatchingDemoDeck } from "../data/demoDecks.js";
 import { getLevelMeta } from "../data/levels.js";
 
-const DEFAULT_MODEL = import.meta.env.VITE_GEMINI_MODEL || "gemini-2.5-flash";
+const DEFAULT_MODEL = import.meta.env.VITE_GEMINI_MODEL || "gemini-helium";
 const API_KEY_STORAGE = "lockin_lab_gemini_key";
 
 export function getSavedApiKey() {
@@ -24,43 +24,43 @@ export function saveApiKey(key) {
 }
 
 const DECK_RESPONSE_SCHEMA = {
-  type: "OBJECT",
+  type: "object",
   properties: {
-    deck_title: { type: "STRING" },
-    subject: { type: "STRING" },
+    deck_title: { type: "string" },
+    subject: { type: "string" },
     level: {
-      type: "STRING",
+      type: "string",
       enum: ["Primary", "Middle/KS3", "High/GCSE", "A-Level/AP/IB", "University/Adult"],
     },
     elevator_pitch: {
-      type: "ARRAY",
-      items: { type: "STRING" },
+      type: "array",
+      items: { type: "string" },
       description: "4 short, clear summary takeaways for the revision document.",
     },
     concepts: {
-      type: "ARRAY",
+      type: "array",
       items: {
-        type: "OBJECT",
+        type: "object",
         properties: {
-          id: { type: "STRING" },
-          title: { type: "STRING", description: "2-4 word clear topic title" },
-          summary_simple: { type: "STRING", description: "Super simple kid-friendly explanation" },
-          summary_standard: { type: "STRING", description: "Clear everyday explanation" },
-          summary_exam: { type: "STRING", description: "Top-mark exam phrasing and key terms" },
-          common_trap: { type: "STRING", description: "Common mistake to avoid on a test" },
+          id: { type: "string" },
+          title: { type: "string", description: "2-4 word clear topic title" },
+          summary_simple: { type: "string", description: "Super simple kid-friendly explanation" },
+          summary_standard: { type: "string", description: "Clear everyday explanation" },
+          summary_exam: { type: "string", description: "Top-mark exam phrasing and key terms" },
+          common_trap: { type: "string", description: "Common mistake to avoid on a test" },
           initial_mastery: {
-            type: "INTEGER",
+            type: "integer",
             description: "Estimated starting mastery 0-100 (low 15-35 for missed/wrong test questions, high 80-95 for correct ones).",
           },
           questions: {
-            type: "ARRAY",
+            type: "array",
             items: {
-              type: "OBJECT",
+              type: "object",
               properties: {
-                prompt: { type: "STRING" },
-                options: { type: "ARRAY", items: { type: "STRING" } },
-                correct_index: { type: "INTEGER" },
-                explanation: { type: "STRING" },
+                prompt: { type: "string" },
+                options: { type: "array", items: { type: "string" } },
+                correct_index: { type: "integer" },
+                explanation: { type: "string" },
               },
               required: ["prompt", "options", "correct_index", "explanation"],
             },
@@ -81,23 +81,26 @@ const DECK_RESPONSE_SCHEMA = {
   required: ["deck_title", "subject", "level", "elevator_pitch", "concepts"],
 };
 
-async function callGeminiJson({ apiKey, systemInstruction, parts, responseSchema }) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    DEFAULT_MODEL
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
+async function callGeminiJson({ apiKey, systemInstruction, contentItems, responseSchema }) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 40000);
-  const res = await fetch(url, {
+  const res = await fetch("https://generativelanguage.googleapis.com/v1/interactions", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
     body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: "user", parts }],
-      generationConfig: {
+      model: DEFAULT_MODEL,
+      system_instruction: systemInstruction,
+      input: [{ type: "user_input", content: contentItems }],
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: responseSchema,
+      },
+      generation_config: {
         temperature: 0.25,
-        responseMimeType: "application/json",
-        responseSchema,
       },
     }),
     signal: controller.signal,
@@ -112,7 +115,21 @@ async function callGeminiJson({ apiKey, systemInstruction, parts, responseSchema
   }
 
   const body = await res.json();
-  const rawText = (body?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+  let rawText = "";
+  const steps = Array.isArray(body?.steps) ? body.steps : [];
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const step = steps[i];
+    if (step?.type === "model_output" && Array.isArray(step.content)) {
+      const txt = step.content
+        .filter((c) => c?.type === "text" && c?.text)
+        .map((c) => c.text)
+        .join("");
+      if (txt) {
+        rawText = txt;
+        break;
+      }
+    }
+  }
   const cleaned = rawText.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   return JSON.parse(cleaned);
 }
@@ -229,9 +246,9 @@ Return strictly valid JSON matching the schema.`;
     const raw = await callGeminiJson({
       apiKey: key,
       systemInstruction: sys,
-      parts: [
-        { text: promptText },
-        { inline_data: { mime_type: mimeType, data: base64Data } },
+      contentItems: [
+        { type: "text", text: promptText },
+        { type: "image", mime_type: mimeType, data: base64Data },
       ],
       responseSchema: DECK_RESPONSE_SCHEMA,
     });
@@ -515,7 +532,12 @@ Return strictly valid JSON matching the schema.`;
     const raw = await callGeminiJson({
       apiKey: key,
       systemInstruction: sys,
-      parts: [{ text: `Turn these study notes into a ${levelMeta.label} revision pack and mastery heatmap:\n\n---\n${trimmed}\n---` }],
+      contentItems: [
+        {
+          type: "text",
+          text: `Turn these study notes into a ${levelMeta.label} revision pack and mastery heatmap:\n\n---\n${trimmed}\n---`,
+        },
+      ],
       responseSchema: DECK_RESPONSE_SCHEMA,
     });
     const normalized = normalizeDeck(raw, level);
@@ -590,23 +612,34 @@ function buildLocalDeckFromNotes(notes, level) {
 }
 
 export const GEMINI_TTS_VOICES = [
-  { id: "Leda", label: "Leda · Sweet & Gentle (Recommended)" },
-  { id: "Aoede", label: "Aoede · Warm & Friendly" },
-  { id: "Kore", label: "Kore · Bright & Clear" },
-  { id: "Callirrhoe", label: "Callirrhoe · Soft & Kind" },
-  { id: "Despina", label: "Despina · Smooth & Calm" },
+  {
+    id: "Sulafat",
+    gender: "female",
+    title: "Sweet Female",
+    voiceName: "Sulafat",
+    tagline: "Warm, soft & encouraging",
+    style: "warm, sweet, gentle, friendly",
+  },
+  {
+    id: "Achird",
+    gender: "male",
+    title: "Sweet Male",
+    voiceName: "Achird",
+    tagline: "Kind, calm & friendly",
+    style: "warm, sweet, gentle, friendly",
+  },
 ];
 
 const ttsAudioCache = new Map();
 
 /**
- * Generates sweet, natural human female speech via Gemini 3.8 Flash TTS.
+ * Generates sweet, natural human speech (Sulafat Female or Achird Male) via Gemini 3.8 Flash TTS.
  */
 export async function synthesizeGeminiSpeech(
   text,
   {
-    voice = "Leda",
-    style = "soft, genuinely sweet, warm, affectionate young woman speaking smoothly and naturally like a kind study partner saying 'Okay, thank you so much. Have a good revision session with me.' — natural human cadence, zero robotic pauses",
+    voice = "Sulafat",
+    style = "warm, sweet, gentle, friendly",
     apiKey,
     signal,
   } = {}
@@ -699,10 +732,10 @@ export async function synthesizeGeminiSpeech(
 }
 
 const CALM_SCHEMA = {
-  type: "OBJECT",
+  type: "object",
   properties: {
-    reassurance: { type: "STRING" },
-    steps: { type: "ARRAY", items: { type: "STRING" } },
+    reassurance: { type: "string" },
+    steps: { type: "array", items: { type: "string" } },
   },
   required: ["reassurance", "steps"],
 };
@@ -731,7 +764,7 @@ export async function askCalmHelper(worryText, { level = "High/GCSE", apiKey } =
     const raw = await callGeminiJson({
       apiKey: key,
       systemInstruction: `You are a gentle, kind study buddy helping a ${levelMeta.label} student feel calm before a test. Use warm, simple words an 8-year-old could understand. Give 1 comforting sentence and 3 tiny easy steps.`,
-      parts: [{ text: `The student says: "${clean}"` }],
+      contentItems: [{ type: "text", text: `The student says: "${clean}"` }],
       responseSchema: CALM_SCHEMA,
     });
     if (raw?.reassurance && Array.isArray(raw?.steps) && raw.steps.length >= 2) {

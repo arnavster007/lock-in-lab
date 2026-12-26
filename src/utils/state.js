@@ -4,11 +4,12 @@ import { getSavedApiKey, synthesizeGeminiSpeech } from "../services/gemini.js";
 export const STORAGE_KEY = "lockin_lab_state_v2";
 
 export const DEFAULT_VOICE_SETTINGS = {
-  voiceName: "",        // empty = Auto (warmest natural female voice)
-  voiceRate: 0.98,      // relaxed, human conversational pace
-  voicePitch: 1.0,      // keep at 1.0 to avoid robotic browser pitch-shift distortion
-  useGeminiVoice: true, // automatically uses Gemini Neural TTS when API key is saved
-  geminiVoice: "Leda",  // sweet & gentle female Gemini voice
+  voiceGender: "female", // "female" (Sulafat) | "male" (Achird)
+  voiceName: "",         // empty = Auto (best natural voice for selected gender)
+  voiceRate: 0.98,       // relaxed, human conversational pace
+  voicePitch: 1.0,       // keep at 1.0 to avoid robotic browser pitch-shift distortion
+  useGeminiVoice: true,  // uses Gemini 3.8 Flash TTS when API key is saved
+  geminiVoice: "Sulafat",// Sulafat (Sweet Female) or Achird (Sweet Male)
 };
 
 /* ---------------- SWEET HUMAN FEMALE VOICE ENGINE ---------------- */
@@ -32,7 +33,7 @@ export function isRoboticVoice(voice) {
   return ROBOTIC_VOICE_RE.test(String(voice?.name || ""));
 }
 
-export function scoreSweetFemaleVoice(voice) {
+export function scoreVoiceForGender(voice, gender = "female") {
   const name = String(voice?.name || "");
   const lang = String(voice?.lang || "");
   let score = 0;
@@ -42,35 +43,51 @@ export function scoreSweetFemaleVoice(voice) {
   else score -= 60;
 
   if (ROBOTIC_VOICE_RE.test(name)) score -= 300;
-  if (MALE_VOICE_RE.test(name)) score -= 90;
-
   if (NEURAL_QUALITY_RE.test(name)) score += 120;
-  if (/microsoft (ava|emma|aria|jenny|sonia|libby|ana|michelle).*natural/i.test(name)) score += 160;
-  if (/google us english/i.test(name)) score += 145;
-  else if (/google uk english female/i.test(name)) score += 125;
-  if (SWEET_FEMALE_PREMIUM_RE.test(name)) score += 95;
-  else if (FEMALE_NAMES_RE.test(name)) score += 65;
 
-  // Prefer smooth cloud/enhanced voices over compact local voices
-  if (voice?.localService === false && /^en/i.test(lang) && !MALE_VOICE_RE.test(name)) {
-    score += 45;
+  if (gender === "male") {
+    if (FEMALE_NAMES_RE.test(name) && !MALE_VOICE_RE.test(name)) score -= 90;
+    if (/microsoft (andrew|brian|guy|ryan|christopher|steffan).*natural/i.test(name)) score += 160;
+    if (/google uk english male/i.test(name)) score += 145;
+    if (/\b(daniel|arthur|oliver|evan|jamie|aaron|guy|ryan|alex|andrew|brian)\b/i.test(name)) {
+      score += 95;
+    } else if (MALE_VOICE_RE.test(name)) {
+      score += 65;
+    }
+    if (voice?.localService === false && /^en/i.test(lang) && MALE_VOICE_RE.test(name)) {
+      score += 45;
+    }
+  } else {
+    if (MALE_VOICE_RE.test(name)) score -= 90;
+    if (/microsoft (ava|emma|aria|jenny|sonia|libby|ana|michelle).*natural/i.test(name)) score += 160;
+    if (/google us english/i.test(name)) score += 145;
+    else if (/google uk english female/i.test(name)) score += 125;
+    if (SWEET_FEMALE_PREMIUM_RE.test(name)) score += 95;
+    else if (FEMALE_NAMES_RE.test(name)) score += 65;
+    if (voice?.localService === false && /^en/i.test(lang) && !MALE_VOICE_RE.test(name)) {
+      score += 45;
+    }
   }
-  if (/compact/i.test(name)) score -= 35;
 
+  if (/compact/i.test(name)) score -= 35;
   return score;
 }
 
-export function rankNaturalVoices(voices = []) {
+export function scoreSweetFemaleVoice(voice) {
+  return scoreVoiceForGender(voice, "female");
+}
+
+export function rankNaturalVoices(voices = [], gender = "female") {
   return [...voices]
     .filter((v) => v && v.name)
     .sort((a, b) => {
-      const diff = scoreSweetFemaleVoice(b) - scoreSweetFemaleVoice(a);
+      const diff = scoreVoiceForGender(b, gender) - scoreVoiceForGender(a, gender);
       return diff !== 0 ? diff : a.name.localeCompare(b.name);
     });
 }
 
-export function pickBestNaturalVoice(voices = []) {
-  const ranked = rankNaturalVoices(voices);
+export function pickBestNaturalVoice(voices = [], gender = "female") {
+  const ranked = rankNaturalVoices(voices, gender);
   return ranked.find((v) => !isRoboticVoice(v)) || ranked[0] || null;
 }
 
@@ -168,9 +185,10 @@ function speakViaSmoothBrowser(text, voiceSettings, speechId, { onEnd } = {}) {
 
   const startWithVoices = (voices) => {
     if (speechId !== activeSpeechId) return;
+    const gender = voiceSettings?.voiceGender === "male" ? "male" : "female";
     const chosenVoice = targetName
-      ? voices.find((v) => v.name === targetName) || pickBestNaturalVoice(voices)
-      : pickBestNaturalVoice(voices);
+      ? voices.find((v) => v.name === targetName) || pickBestNaturalVoice(voices, gender)
+      : pickBestNaturalVoice(voices, gender);
 
     window.speechSynthesis.cancel();
 
@@ -232,8 +250,10 @@ export function speakWithVoiceSettings(
   if (useGemini) {
     const controller = new AbortController();
     activeSpeechAbort = controller;
+    const targetGeminiVoice =
+      settings.geminiVoice === "Achird" || settings.voiceGender === "male" ? "Achird" : "Sulafat";
     synthesizeGeminiSpeech(cleanText, {
-      voice: settings.geminiVoice || "Leda",
+      voice: targetGeminiVoice,
       signal: controller.signal,
     })
       .then((audioUrl) => {
