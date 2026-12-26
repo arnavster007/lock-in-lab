@@ -618,7 +618,7 @@ export const GEMINI_TTS_VOICES = [
     title: "Sweet Female",
     voiceName: "Sulafat",
     tagline: "Warm, soft & encouraging",
-    style: "warm, sweet, gentle, friendly",
+    style: "soft, sweet, warm, smiling",
   },
   {
     id: "Achird",
@@ -626,105 +626,145 @@ export const GEMINI_TTS_VOICES = [
     title: "Sweet Male",
     voiceName: "Achird",
     tagline: "Kind, calm & friendly",
-    style: "warm, sweet, gentle, friendly",
+    style: "soft, sweet, warm, friendly",
   },
 ];
 
 const ttsAudioCache = new Map();
 
+async function requestGeminiTtsModel({ model, key, clean, voice, style, signal }) {
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": key,
+    },
+    body: JSON.stringify({
+      model,
+      input: [
+        {
+          type: "user_input",
+          content: [
+            {
+              type: "text",
+              text: clean,
+              annotations: [{ type: "speech_metadata", style }],
+            },
+          ],
+        },
+      ],
+      response_format: { type: "audio", mime_type: "audio/wav" },
+      generation_config: {
+        speech_config: [{ voice }],
+      },
+    }),
+    signal,
+  });
+
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.error?.message) detail = errJson.error.message;
+    } catch {
+      // ignore
+    }
+    return { url: null, error: `${model}: ${detail}` };
+  }
+
+  const body = await res.json();
+
+  let audioBlock = null;
+  const steps = Array.isArray(body?.steps) ? body.steps : [];
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const step = steps[i];
+    if (step?.type === "model_output" && Array.isArray(step.content)) {
+      const found = [...step.content].reverse().find((c) => c?.type === "audio" && c?.data);
+      if (found) {
+        audioBlock = found;
+        break;
+      }
+    }
+  }
+  if (!audioBlock && body?.output_audio?.data) {
+    audioBlock = body.output_audio;
+  }
+  if (!audioBlock?.data) {
+    return { url: null, error: `${model}: No audio data returned` };
+  }
+
+  const binary = atob(audioBlock.data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: audioBlock.mime_type || "audio/wav" });
+  return { url: URL.createObjectURL(blob), model, error: null };
+}
+
 /**
- * Generates sweet, natural human speech (Sulafat Female or Achird Male) via Gemini 3.8 Flash TTS.
+ * Generates sweet, natural human speech (Sulafat Female or Achird Male) via Gemini 3.8 TTS.
+ * Returns { url, model, error }.
  */
 export async function synthesizeGeminiSpeech(
   text,
   {
     voice = "Sulafat",
-    style = "warm, sweet, gentle, friendly",
+    style = "soft, sweet, warm, smiling",
     apiKey,
     signal,
   } = {}
 ) {
   const key = (apiKey ?? getSavedApiKey()).trim();
   const clean = String(text || "").trim();
-  if (!key || !clean) return null;
+  if (!key) return { url: null, model: null, error: "No Gemini API key saved yet." };
+  if (!clean) return { url: null, model: null, error: "Empty text." };
 
-  const cacheKey = `${voice}::${clean}`;
+  const cacheKey = `${voice}::${style}::${clean}`;
   if (ttsAudioCache.has(cacheKey)) {
-    return ttsAudioCache.get(cacheKey);
+    return { url: ttsAudioCache.get(cacheKey), model: "gemini-3.8-flash-tts", error: null };
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
+  const timeout = setTimeout(() => controller.abort(), 25000);
   const onAbort = () => controller.abort();
   signal?.addEventListener?.("abort", onAbort, { once: true });
 
   try {
-    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": key,
-      },
-      body: JSON.stringify({
-        model: "gemini-3.8-flash-tts",
-        input: [
-          {
-            type: "user_input",
-            content: [
-              {
-                type: "text",
-                text: clean,
-                annotations: [{ type: "speech_metadata", style }],
-              },
-            ],
-          },
-        ],
-        response_format: { type: "audio" },
-        generation_config: {
-          speech_config: [{ voice }],
-        },
-      }),
+    let result = await requestGeminiTtsModel({
+      model: "gemini-3.8-flash-tts",
+      key,
+      clean,
+      voice,
+      style,
       signal: controller.signal,
     });
 
-    if (!res.ok) return null;
-    const body = await res.json();
+    if (!result.url && !controller.signal.aborted) {
+      const liteResult = await requestGeminiTtsModel({
+        model: "gemini-3.8-flash-lite-tts",
+        key,
+        clean,
+        voice,
+        style,
+        signal: controller.signal,
+      });
+      if (liteResult.url) result = liteResult;
+      else result = { url: null, model: null, error: result.error || liteResult.error };
+    }
 
-    let audioBlock = null;
-    const steps = Array.isArray(body?.steps) ? body.steps : [];
-    for (let i = steps.length - 1; i >= 0; i -= 1) {
-      const step = steps[i];
-      if (step?.type === "model_output" && Array.isArray(step.content)) {
-        const found = [...step.content].reverse().find((c) => c?.type === "audio" && c?.data);
-        if (found) {
-          audioBlock = found;
-          break;
-        }
+    if (result.url) {
+      if (ttsAudioCache.size > 20) {
+        const oldestKey = ttsAudioCache.keys().next().value;
+        const oldestUrl = ttsAudioCache.get(oldestKey);
+        if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+        ttsAudioCache.delete(oldestKey);
       }
+      ttsAudioCache.set(cacheKey, result.url);
     }
-    if (!audioBlock && body?.output_audio?.data) {
-      audioBlock = body.output_audio;
-    }
-    if (!audioBlock?.data) return null;
-
-    const binary = atob(audioBlock.data);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    const blob = new Blob([bytes], { type: audioBlock.mime_type || "audio/wav" });
-    const url = URL.createObjectURL(blob);
-
-    if (ttsAudioCache.size > 20) {
-      const oldestKey = ttsAudioCache.keys().next().value;
-      const oldestUrl = ttsAudioCache.get(oldestKey);
-      if (oldestUrl) URL.revokeObjectURL(oldestUrl);
-      ttsAudioCache.delete(oldestKey);
-    }
-    ttsAudioCache.set(cacheKey, url);
-    return url;
-  } catch {
-    return null;
+    return result;
+  } catch (err) {
+    return { url: null, model: null, error: err?.message || "Network error calling Gemini TTS" };
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener?.("abort", onAbort);

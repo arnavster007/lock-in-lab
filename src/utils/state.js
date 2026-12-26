@@ -234,7 +234,7 @@ function speakViaSmoothBrowser(text, voiceSettings, speechId, { onEnd } = {}) {
 export function speakWithVoiceSettings(
   text,
   voiceSettings = DEFAULT_VOICE_SETTINGS,
-  { onEnd } = {}
+  { onEnd, onStatus, apiKey } = {}
 ) {
   if (typeof window === "undefined") return false;
   stopSpeaking();
@@ -246,25 +246,41 @@ export function speakWithVoiceSettings(
     return false;
   }
 
-  const useGemini = settings.useGeminiVoice !== false && Boolean(getSavedApiKey());
+  const effectiveKey = String(apiKey ?? getSavedApiKey()).trim();
+  const useGemini = settings.useGeminiVoice !== false && Boolean(effectiveKey);
   if (useGemini) {
     const controller = new AbortController();
     activeSpeechAbort = controller;
-    const targetGeminiVoice =
-      settings.geminiVoice === "Achird" || settings.voiceGender === "male" ? "Achird" : "Sulafat";
+    const isMale = settings.geminiVoice === "Achird" || settings.voiceGender === "male";
+    const targetGeminiVoice = isMale ? "Achird" : "Sulafat";
+    const targetStyle = isMale ? "soft, sweet, warm, friendly" : "soft, sweet, warm, smiling";
+
+    // Pre-create Audio synchronously inside user click gesture so Chrome/Safari never block playback
+    const audio = new Audio();
+    activeAudioEl = audio;
+    onStatus?.({ state: "loading", engine: "gemini", voice: targetGeminiVoice });
+
     synthesizeGeminiSpeech(cleanText, {
       voice: targetGeminiVoice,
+      style: targetStyle,
+      apiKey: effectiveKey,
       signal: controller.signal,
     })
-      .then((audioUrl) => {
+      .then((result) => {
         if (speechId !== activeSpeechId) return;
-        if (!audioUrl) {
+        if (!result?.url) {
+          activeAudioEl = null;
+          onStatus?.({
+            state: "fallback",
+            engine: "browser",
+            voice: targetGeminiVoice,
+            error: result?.error || "Gemini TTS unavailable",
+          });
           speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
           return;
         }
-        const audio = new Audio(audioUrl);
-        audio.playbackRate = Math.max(0.8, Math.min(1.4, Number(settings.voiceRate) || 1.0));
-        activeAudioEl = audio;
+        audio.src = result.url;
+        audio.playbackRate = Math.max(0.8, Math.min(1.4, Number(settings.voiceRate) || 0.98));
         audio.onended = () => {
           if (speechId !== activeSpeechId) return;
           activeAudioEl = null;
@@ -273,21 +289,48 @@ export function speakWithVoiceSettings(
         audio.onerror = () => {
           if (speechId !== activeSpeechId) return;
           activeAudioEl = null;
+          onStatus?.({
+            state: "fallback",
+            engine: "browser",
+            error: "Could not decode Gemini audio — used browser backup.",
+          });
           speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
         };
-        audio.play().catch(() => {
+        onStatus?.({
+          state: "playing",
+          engine: "gemini",
+          voice: targetGeminiVoice,
+          model: result.model || "gemini-3.8-flash-tts",
+        });
+        audio.play().catch((playErr) => {
           if (speechId !== activeSpeechId) return;
           activeAudioEl = null;
+          onStatus?.({
+            state: "fallback",
+            engine: "browser",
+            error: playErr?.message || "Browser blocked audio playback",
+          });
           speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
         });
       })
-      .catch(() => {
+      .catch((err) => {
         if (speechId !== activeSpeechId) return;
+        activeAudioEl = null;
+        onStatus?.({
+          state: "fallback",
+          engine: "browser",
+          error: err?.message || "Gemini TTS request failed",
+        });
         speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
       });
     return true;
   }
 
+  onStatus?.({
+    state: "fallback",
+    engine: "browser",
+    error: "No Gemini API key saved — playing built-in browser voice. Paste your key above for real sweet human voices!",
+  });
   return speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
 }
 

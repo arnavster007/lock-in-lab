@@ -1,5 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Mic, Volume2, Square, RotateCcw, X, Sparkles, CheckCircle2, KeyRound } from "lucide-react";
+import {
+  Mic,
+  Volume2,
+  Square,
+  RotateCcw,
+  X,
+  Sparkles,
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  AlertCircle,
+} from "lucide-react";
 import {
   DEFAULT_VOICE_SETTINGS,
   pickBestNaturalVoice,
@@ -16,6 +27,7 @@ export default function VoiceSettingsModal({
   const settings = { ...DEFAULT_VOICE_SETTINGS, ...voiceSettings };
   const [voices, setVoices] = useState([]);
   const [testing, setTesting] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState(null);
   const [apiKeyDraft, setApiKeyDraft] = useState(getSavedApiKey);
   const [hasGeminiKey, setHasGeminiKey] = useState(() => Boolean(getSavedApiKey()));
 
@@ -51,13 +63,24 @@ export default function VoiceSettingsModal({
     if (testing) {
       stopSpeaking();
       setTesting(false);
+      setVoiceStatus(null);
       return;
     }
+    const trimmedKey = apiKeyDraft.trim();
+    if (trimmedKey) {
+      saveApiKey(trimmedKey);
+      setHasGeminiKey(true);
+    }
     setTesting(true);
+    setVoiceStatus(null);
     speakWithVoiceSettings(
       "Okay, thank you so much. Have a good revision session with me.",
       settings,
-      { onEnd: () => setTesting(false) }
+      {
+        apiKey: trimmedKey || getSavedApiKey(),
+        onStatus: (st) => setVoiceStatus(st),
+        onEnd: () => setTesting(false),
+      }
     );
   }
 
@@ -182,7 +205,14 @@ export default function VoiceSettingsModal({
               <input
                 type="password"
                 value={apiKeyDraft}
-                onChange={(e) => setApiKeyDraft(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setApiKeyDraft(val);
+                  if (val.trim().length >= 20) {
+                    saveApiKey(val.trim());
+                    setHasGeminiKey(true);
+                  }
+                }}
                 placeholder="Paste your Gemini API key..."
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-8 pr-3 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
               />
@@ -221,6 +251,32 @@ export default function VoiceSettingsModal({
             <span>1.3× Faster</span>
           </div>
         </div>
+
+        {/* Live Engine Status Banner (tells you if Gemini 3.8 TTS or Browser fallback played) */}
+        {voiceStatus && (
+          <div
+            className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+              voiceStatus.engine === "gemini"
+                ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
+                : "border-amber-400/40 bg-amber-500/10 text-amber-200"
+            }`}
+          >
+            {voiceStatus.state === "loading" ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-cyan-300" />
+            ) : voiceStatus.engine === "gemini" ? (
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+            ) : (
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            )}
+            <span>
+              {voiceStatus.state === "loading"
+                ? `Generating sweet Gemini voice (${voiceStatus.voice})…`
+                : voiceStatus.engine === "gemini"
+                ? `Playing Gemini Human Voice: ${voiceStatus.voice} (${voiceStatus.model})`
+                : voiceStatus.error || "Using built-in browser voice — paste your Gemini API key above for real human voice."}
+            </span>
+          </div>
+        )}
 
         {/* Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4">
