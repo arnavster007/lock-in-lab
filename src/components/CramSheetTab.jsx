@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import {
   buildRevisionMarkdown,
+  getExplanationForLevel,
   getTier,
   speakWithVoiceSettings,
   stopSpeaking,
@@ -22,9 +23,11 @@ import RevisionVideoModal from "./RevisionVideoModal";
 
 export default function CramSheetTab({
   deck,
+  level,
   voiceSettings,
   onOpenVoiceSettings,
 }) {
+  const activeLevel = level || deck?.level || "High/GCSE";
   const [copied, setCopied] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [includeAll, setIncludeAll] = useState(false);
@@ -222,7 +225,7 @@ export default function CramSheetTab({
         <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-800 pb-4">
           <div>
             <div className="font-mono text-[11px] font-bold uppercase tracking-widest text-cyan-400">
-              LOCKIN LAB REVISION DOCUMENT · {deck.subject} · {deck.level}
+              LOCKIN LAB REVISION DOCUMENT · {deck.subject} · {activeLevel}
             </div>
             <h2 className="mt-1 font-display text-2xl font-bold text-white">{deck.deck_title}</h2>
           </div>
@@ -286,9 +289,11 @@ export default function CramSheetTab({
                     </div>
                     <h4 className="font-display text-lg font-bold text-white">{c.title}</h4>
                     <p className="text-xs leading-relaxed text-slate-200">
-                      {c.summary_simple || c.summary_standard}
+                      {getExplanationForLevel(c, activeLevel)}
                     </p>
-                    <p className="text-xs leading-relaxed text-slate-400">{c.summary_standard}</p>
+                    {activeLevel !== "High/GCSE" && (
+                      <p className="text-xs leading-relaxed text-slate-400">{c.summary_standard}</p>
+                    )}
                     <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
                       <strong className="inline-flex items-center gap-1 uppercase text-rose-300">
                         <AlertTriangle className="h-3.5 w-3.5" /> Watch out:

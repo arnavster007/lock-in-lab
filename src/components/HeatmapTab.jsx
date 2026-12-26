@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import {
   getDeckStats,
+  getDefaultRegisterForLevel,
+  getExplanationForLevel,
   getTier,
   speakWithVoiceSettings,
   stopSpeaking,
@@ -28,12 +30,14 @@ const FILTERS = [
 
 export default function HeatmapTab({
   deck,
+  level,
   voiceSettings,
   onStartPractice,
   onOpenRevisionDoc,
   onOpenVoiceSettings,
   onGoScan,
 }) {
+  const activeLevel = level || deck?.level || "High/GCSE";
   const [filter, setFilter] = useState("all");
   const [drawerId, setDrawerId] = useState(null);
 
@@ -74,7 +78,7 @@ export default function HeatmapTab({
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <span className="font-mono text-xs font-bold uppercase tracking-wider text-cyan-300">
-              {deck.subject} · {deck.level}
+              {deck.subject} · {activeLevel}
             </span>
             <h1 className="mt-1 font-display text-2xl font-bold text-white sm:text-3xl">
               {deck.deck_title}
@@ -206,7 +210,7 @@ export default function HeatmapTab({
                 </h3>
 
                 <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-300">
-                  {concept.summary_simple || concept.summary_standard}
+                  {getExplanationForLevel(concept, activeLevel)}
                 </p>
               </div>
 
@@ -231,6 +235,7 @@ export default function HeatmapTab({
       {drawerConcept && (
         <StudyCardDrawer
           deck={deck}
+          level={activeLevel}
           concept={drawerConcept}
           voiceSettings={voiceSettings}
           onOpenVoiceSettings={onOpenVoiceSettings}
@@ -245,10 +250,14 @@ export default function HeatmapTab({
   );
 }
 
-function StudyCardDrawer({ deck, concept, voiceSettings, onOpenVoiceSettings, onClose, onPractice }) {
-  const [register, setRegister] = useState("summary_simple");
+function StudyCardDrawer({ deck, level, concept, voiceSettings, onOpenVoiceSettings, onClose, onPractice }) {
+  const [register, setRegister] = useState(() => getDefaultRegisterForLevel(level));
   const [speaking, setSpeaking] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
+
+  useEffect(() => {
+    setRegister(getDefaultRegisterForLevel(level));
+  }, [level, concept?.id]);
   const mastery = Math.max(0, Math.min(100, Number(concept.mastery) || 0));
   const tier = getTier(mastery);
 

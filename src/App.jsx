@@ -10,7 +10,7 @@ import {
   CheckCircle2,
   X,
 } from "lucide-react";
-import { ACADEMIC_LEVELS } from "./data/levels";
+import { ACADEMIC_LEVELS, getLevelMeta } from "./data/levels";
 import {
   DEFAULT_VOICE_SETTINGS,
   getDeckStats,
@@ -37,6 +37,8 @@ const TABS = [
 
 export default function App() {
   const [state, setState] = useState(loadState);
+  const [pendingLevel, setPendingLevel] = useState(() => loadState().level || "High/GCSE");
+  const [levelSavedFlash, setLevelSavedFlash] = useState(false);
   const [activeTab, setActiveTab] = useState("scan");
   const [focusConceptId, setFocusConceptId] = useState(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -67,6 +69,28 @@ export default function App() {
     ...DEFAULT_VOICE_SETTINGS,
     ...(state.voiceSettings || {}),
   };
+
+  useEffect(() => {
+    setPendingLevel(state.level);
+  }, [state.level]);
+
+  function handleSaveLevel(nextLevel = pendingLevel) {
+    const meta = getLevelMeta(nextLevel);
+    setState((prev) => ({
+      ...prev,
+      level: nextLevel,
+      decks: (prev.decks || []).map((d) =>
+        d.id === prev.activeDeckId ? { ...d, level: nextLevel } : d
+      ),
+    }));
+    setPendingLevel(nextLevel);
+    setLevelSavedFlash(true);
+    setTimeout(() => setLevelSavedFlash(false), 1800);
+    setToast({
+      type: "emerald",
+      text: `Saved! Study level switched to ${meta.label}.`,
+    });
+  }
 
   function handleUpdateVoiceSettings(patch) {
     setState((prev) => ({
@@ -227,20 +251,36 @@ export default function App() {
               </div>
             </button>
 
-            {/* Only 2 Essential Controls: Age/Level + Voice */}
-            <div className="flex items-center gap-2">
-              <select
-                aria-label="Choose your age or grade level"
-                value={state.level}
-                onChange={(e) => setState((prev) => ({ ...prev, level: e.target.value }))}
-                className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-cyan-200 focus:border-cyan-400 focus:outline-none"
-              >
-                {ACADEMIC_LEVELS.map((lv) => (
-                  <option key={lv.id} value={lv.id}>
-                    {lv.label}
-                  </option>
-                ))}
-              </select>
+            {/* Only 2 Essential Controls: Age/Level + Save + Voice */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Choose your age or grade level"
+                  value={pendingLevel}
+                  onChange={(e) => setPendingLevel(e.target.value)}
+                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-cyan-200 focus:border-cyan-400 focus:outline-none"
+                >
+                  {ACADEMIC_LEVELS.map((lv) => (
+                    <option key={lv.id} value={lv.id}>
+                      {lv.label}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => handleSaveLevel(pendingLevel)}
+                  className={`rounded-xl px-3 py-2 text-xs font-extrabold transition ${
+                    pendingLevel !== state.level
+                      ? "bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-md shadow-cyan-500/25 hover:brightness-110"
+                      : levelSavedFlash
+                      ? "border border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                      : "border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400/50 hover:text-white"
+                  }`}
+                >
+                  {levelSavedFlash ? "Saved ✓" : "Save"}
+                </button>
+              </div>
 
               <button
                 type="button"
@@ -320,7 +360,7 @@ export default function App() {
         {activeTab === "scan" && (
           <ImportTab
             level={state.level}
-            onChangeLevel={(lv) => setState((prev) => ({ ...prev, level: lv }))}
+            onChangeLevel={(lv) => handleSaveLevel(lv)}
             decks={state.decks}
             activeDeckId={activeDeck?.id}
             onDeckCreated={handleDeckCreated}
@@ -346,6 +386,7 @@ export default function App() {
         {activeTab === "grid" && (
           <HeatmapTab
             deck={activeDeck}
+            level={state.level}
             voiceSettings={voiceSettings}
             onStartPractice={(conceptId) => {
               setFocusConceptId(conceptId || null);
@@ -372,6 +413,7 @@ export default function App() {
         {activeTab === "doc" && (
           <CramSheetTab
             deck={activeDeck}
+            level={state.level}
             voiceSettings={voiceSettings}
             onOpenVoiceSettings={() => setVoiceOpen(true)}
           />

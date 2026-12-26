@@ -481,6 +481,18 @@ export function getTier(mastery) {
   return "red";
 }
 
+export function getDefaultRegisterForLevel(level) {
+  if (level === "Primary" || level === "Middle/KS3") return "summary_simple";
+  if (level === "A-Level/AP/IB" || level === "University/Adult") return "summary_exam";
+  return "summary_standard";
+}
+
+export function getExplanationForLevel(concept, level) {
+  if (!concept) return "";
+  const reg = getDefaultRegisterForLevel(level);
+  return concept[reg] || concept.summary_standard || concept.summary_simple || "";
+}
+
 export function getDeckStats(deck) {
   const concepts = deck?.concepts || [];
   if (concepts.length === 0) {
