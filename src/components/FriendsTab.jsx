@@ -1,5 +1,15 @@
 import React, { useMemo, useState } from "react";
-import { Users, UserPlus, Send, Sparkles, Check, Share2, Heart } from "lucide-react";
+import {
+  Users,
+  UserPlus,
+  Send,
+  Sparkles,
+  Check,
+  Share2,
+  Heart,
+  MessageSquare,
+  MessageSquareOff,
+} from "lucide-react";
 import { getDeckStats, validateFriendlyMessage } from "../utils/state";
 
 const QUICK_CHEERS = [
@@ -13,6 +23,8 @@ export default function FriendsTab({
   deck,
   friends = [],
   messages = {},
+  chatEnabled = true,
+  onToggleChat,
   onAddFriend,
   onSendMessage,
 }) {
@@ -38,7 +50,7 @@ export default function FriendsTab({
   }
 
   function handleSend(textToSend) {
-    if (!activeFriend) return;
+    if (!activeFriend || !chatEnabled) return;
     const check = validateFriendlyMessage(textToSend);
     if (!check.ok) {
       setChatError(check.reason);
@@ -75,14 +87,33 @@ export default function FriendsTab({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleShareProgress}
-          className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25"
-        >
-          {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
-          {copiedShare ? "Copied Progress!" : "Share My Progress"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleChat}
+            className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition ${
+              chatEnabled
+                ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                : "border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+            }`}
+          >
+            {chatEnabled ? (
+              <MessageSquare className="h-3.5 w-3.5" />
+            ) : (
+              <MessageSquareOff className="h-3.5 w-3.5" />
+            )}
+            {chatEnabled ? "Chat: ON" : "Chat: OFF"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareProgress}
+            className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25"
+          >
+            {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
+            {copiedShare ? "Copied Progress!" : "Share My Progress"}
+          </button>
+        </div>
       </div>
 
       {/* Main 2-Column Layout: Buddy List + Kind Chat */}
@@ -174,9 +205,28 @@ export default function FriendsTab({
           </div>
         </div>
 
-        {/* Right: Simple Safe Buddy Chat */}
+        {/* Right: Simple Safe Buddy Chat (or Disabled Focus Card) */}
         <div className="lg:col-span-3 surface-card flex flex-col justify-between rounded-2xl border p-5 space-y-4">
-          {activeFriend ? (
+          {!chatEnabled ? (
+            <div className="flex flex-1 flex-col items-center justify-center py-14 text-center space-y-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-rose-300 ring-1 ring-rose-400/40">
+                <MessageSquareOff className="h-6 w-6" />
+              </div>
+              <h2 className="font-display text-lg font-bold text-white">Buddy Chat is Turned Off</h2>
+              <p className="max-w-sm text-xs leading-relaxed text-slate-400">
+                Chats are disabled so you can revise quietly without messages. You can still see
+                your friends&apos; progress bars on the left!
+              </p>
+              <button
+                type="button"
+                onClick={onToggleChat}
+                className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-cyan-300"
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                Turn Chat Back On
+              </button>
+            </div>
+          ) : activeFriend ? (
             <>
               <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                 <div>

@@ -372,6 +372,7 @@ export function createInitialState() {
     voiceSettings: { ...DEFAULT_VOICE_SETTINGS },
     friends: createInitialFriends(),
     messages: createInitialMessages(),
+    chatEnabled: true,
   };
 }
 

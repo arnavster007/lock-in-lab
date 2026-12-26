@@ -409,7 +409,7 @@ export default function RevisionVideoModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="surface-card w-full max-w-4xl overflow-hidden rounded-3xl border border-cyan-400/40 shadow-2xl animate-float-in"
+        className="surface-card w-full max-w-3xl overflow-hidden rounded-3xl border border-cyan-400/40 shadow-2xl animate-float-in"
       >
         {/* Top Bar */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">

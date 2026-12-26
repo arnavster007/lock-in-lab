@@ -382,6 +382,10 @@ export default function App() {
             deck={activeDeck}
             friends={state.friends || []}
             messages={state.messages || {}}
+            chatEnabled={state.chatEnabled !== false}
+            onToggleChat={() =>
+              setState((prev) => ({ ...prev, chatEnabled: prev.chatEnabled === false }))
+            }
             onAddFriend={handleAddFriend}
             onSendMessage={handleSendFriendMessage}
           />
