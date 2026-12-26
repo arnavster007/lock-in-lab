@@ -2,7 +2,7 @@ import { findMatchingDemoDeck } from "../data/demoDecks.js";
 import { getLevelMeta } from "../data/levels.js";
 
 const DEFAULT_MODEL = import.meta.env.VITE_GEMINI_MODEL || "gemini-2.5-flash";
-const API_KEY_STORAGE = "heatmap_iq_gemini_key";
+const API_KEY_STORAGE = "lockin_lab_gemini_key";
 
 export function getSavedApiKey() {
   try {
@@ -35,7 +35,7 @@ const DECK_RESPONSE_SCHEMA = {
     elevator_pitch: {
       type: "ARRAY",
       items: { type: "STRING" },
-      description: "Exactly 4 short punchy exam-hall recap bullets.",
+      description: "4 short, clear summary takeaways for the revision document.",
     },
     concepts: {
       type: "ARRAY",
@@ -43,23 +43,15 @@ const DECK_RESPONSE_SCHEMA = {
         type: "OBJECT",
         properties: {
           id: { type: "STRING" },
-          title: { type: "STRING", description: "2-4 word title" },
-          summary_simple: { type: "STRING", description: "simple analogy adapted to level" },
-          summary_standard: { type: "STRING", description: "clear everyday explanation" },
-          summary_exam: { type: "STRING", description: "precise top-mark phrasing / key terms" },
-          common_trap: { type: "STRING", description: "exact mistake learners usually make" },
-          depends_on: {
-            type: "ARRAY",
-            items: { type: "STRING" },
-            description: "IDs of prerequisite concepts from this deck if any",
+          title: { type: "STRING", description: "2-4 word clear topic title" },
+          summary_simple: { type: "STRING", description: "Super simple kid-friendly explanation" },
+          summary_standard: { type: "STRING", description: "Clear everyday explanation" },
+          summary_exam: { type: "STRING", description: "Top-mark exam phrasing and key terms" },
+          common_trap: { type: "STRING", description: "Common mistake to avoid on a test" },
+          initial_mastery: {
+            type: "INTEGER",
+            description: "Estimated starting mastery 0-100 (low 15-35 for missed/wrong test questions, high 80-95 for correct ones).",
           },
-          saboteur_sentences: {
-            type: "ARRAY",
-            items: { type: "STRING" },
-            description: "3-4 short sentences where EXACTLY ONE contains a subtle factual lie",
-          },
-          saboteur_fake_index: { type: "INTEGER" },
-          saboteur_correction: { type: "STRING" },
           questions: {
             type: "ARRAY",
             items: {
@@ -81,10 +73,6 @@ const DECK_RESPONSE_SCHEMA = {
           "summary_standard",
           "summary_exam",
           "common_trap",
-          "depends_on",
-          "saboteur_sentences",
-          "saboteur_fake_index",
-          "saboteur_correction",
           "questions",
         ],
       },
@@ -93,29 +81,19 @@ const DECK_RESPONSE_SCHEMA = {
   required: ["deck_title", "subject", "level", "elevator_pitch", "concepts"],
 };
 
-const BOSS_EVAL_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    hit: { type: "BOOLEAN", description: "True if user correction accurately catches the flaw." },
-    damage: { type: "INTEGER", description: "1, 2, or 3 damage dealt if hit is true, else 0." },
-    bot_reply: { type: "STRING", description: "In-character 1-2 sentence reply from the stubborn AI student." },
-  },
-  required: ["hit", "damage", "bot_reply"],
-};
-
-async function callGeminiJson({ apiKey, systemInstruction, userPrompt, responseSchema }) {
+async function callGeminiJson({ apiKey, systemInstruction, parts, responseSchema }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     DEFAULT_MODEL
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 35000);
+  const timeout = setTimeout(() => controller.abort(), 40000);
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       system_instruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+      contents: [{ role: "user", parts }],
       generationConfig: {
         temperature: 0.25,
         responseMimeType: "application/json",
@@ -140,10 +118,11 @@ async function callGeminiJson({ apiKey, systemInstruction, userPrompt, responseS
 }
 
 function normalizeDeck(raw, fallbackLevel) {
+  const starterMastery = {};
   const concepts = (Array.isArray(raw?.concepts) ? raw.concepts : [])
     .map((c, idx) => {
       const id = String(c?.id || `concept-${idx + 1}`).trim();
-      const title = String(c?.title || `Concept ${idx + 1}`).trim();
+      const title = String(c?.title || `Topic ${idx + 1}`).trim();
       const qs = (Array.isArray(c?.questions) ? c.questions : [])
         .map((q) => {
           const opts = Array.isArray(q?.options)
@@ -157,24 +136,16 @@ function normalizeDeck(raw, fallbackLevel) {
             prompt: String(q.prompt).trim(),
             options: opts,
             correct_index: ci,
-            explanation: String(q.explanation || `Correct answer: ${opts[ci]}`).trim(),
+            explanation: String(q.explanation || `The right answer is ${opts[ci]}.`).trim(),
           };
         })
         .filter(Boolean);
 
       if (qs.length === 0) return null;
 
-      const sabSentences =
-        Array.isArray(c?.saboteur_sentences) && c.saboteur_sentences.length >= 2
-          ? c.saboteur_sentences.map((s) => String(s).trim()).filter(Boolean)
-          : [
-              `${title} is a key syllabus concept.`,
-              `Always ignore ${c?.common_trap || "the common trap"} to earn full marks.`,
-              String(c?.summary_standard || ""),
-            ];
-      const fakeIdx = Number.isInteger(c?.saboteur_fake_index)
-        ? Math.max(0, Math.min(sabSentences.length - 1, c.saboteur_fake_index))
-        : 1;
+      if (Number.isFinite(Number(c?.initial_mastery))) {
+        starterMastery[id] = Math.max(10, Math.min(100, Math.round(Number(c.initial_mastery))));
+      }
 
       return {
         id,
@@ -182,40 +153,333 @@ function normalizeDeck(raw, fallbackLevel) {
         summary_simple: String(c?.summary_simple || c?.summary_standard || "").trim(),
         summary_standard: String(c?.summary_standard || "").trim(),
         summary_exam: String(c?.summary_exam || c?.summary_standard || "").trim(),
-        common_trap: String(c?.common_trap || "Double-check key wording under exam pressure.").trim(),
-        depends_on: Array.isArray(c?.depends_on) ? c.depends_on.map(String) : [],
-        saboteur_sentences: sabSentences,
-        saboteur_fake_index: fakeIdx,
-        saboteur_correction: String(c?.saboteur_correction || c?.summary_standard || "").trim(),
+        common_trap: String(c?.common_trap || "Double-check the key words carefully.").trim(),
         questions: qs,
       };
     })
     .filter(Boolean);
 
   if (concepts.length === 0) {
-    throw new Error("Could not extract valid study concepts from those notes.");
+    throw new Error("Could not extract study topics from that input.");
   }
 
   return {
-    deck_title: String(raw?.deck_title || "Custom Mastery Deck").trim(),
-    subject: String(raw?.subject || "General Study").trim(),
-    level: raw?.level || fallbackLevel,
-    elevator_pitch:
-      Array.isArray(raw?.elevator_pitch) && raw.elevator_pitch.length > 0
-        ? raw.elevator_pitch.slice(0, 4).map((b) => String(b).trim())
-        : concepts.slice(0, 4).map((c) => `${c.title}: ${c.summary_standard}`),
-    concepts,
+    deckData: {
+      deck_title: String(raw?.deck_title || "My Revision Pack").trim(),
+      subject: String(raw?.subject || "Study Notes").trim(),
+      level: raw?.level || fallbackLevel,
+      elevator_pitch:
+        Array.isArray(raw?.elevator_pitch) && raw.elevator_pitch.length > 0
+          ? raw.elevator_pitch.slice(0, 4).map((b) => String(b).trim())
+          : concepts.slice(0, 4).map((c) => `${c.title}: ${c.summary_standard}`),
+      concepts,
+    },
+    starterMastery: Object.keys(starterMastery).length > 0 ? starterMastery : null,
   };
 }
 
 /**
- * Generates a mastery deck adapted to the selected Year / Academic Level.
- * Gracefully falls back to pre-cached JSON if rate-limited or missing a key on demo decks,
- * or synthesizes a clean local deck from pasted bullet points if offline.
+ * Turns a photo of a test paper, homework sheet, or class notes into a live
+ * Mastery Heatmap + printable Revision Document using Gemini Multimodal Vision.
+ */
+export async function generateDeckFromTestPhoto({
+  base64Data,
+  mimeType = "image/png",
+  fileName = "test-photo.png",
+  extraNotes = "",
+  sampleKey = null,
+  level = "High/GCSE",
+  apiKey,
+} = {}) {
+  const key = (apiKey ?? getSavedApiKey()).trim();
+  const levelMeta = getLevelMeta(level);
+
+  const sampleFallback = () => {
+    const sample = getSamplePhotoDeck(sampleKey, fileName, level);
+    return {
+      deckData: sample.deckData,
+      starterMastery: sample.starterMastery,
+      source: "offline-sample",
+      notice: key
+        ? "Used instant demo analysis for this test photo."
+        : "Created your revision doc & heatmap! Add a free Gemini API key to scan any custom test photo with AI vision.",
+    };
+  };
+
+  if (!key) {
+    return sampleFallback();
+  }
+
+  const sys = `You are LockIn Lab, a warm, crystal-clear tutor for ${levelMeta.label} students.
+Style: ${levelMeta.promptTone}
+
+Look carefully at the uploaded photo of a test paper, quiz, worksheet, or notes.
+1. Identify 5 to 8 distinct concepts covered in the photo.
+2. If you see red marks, X marks, wrong answers, or teacher corrections, give those topics a LOW initial_mastery (15 to 35) so they show up Red in the student's heatmap and at the top of their Revision Document!
+3. If you see checkmarks or correct answers, give those topics a HIGH initial_mastery (82 to 95).
+4. For every concept, write summary_simple (friendly and easy enough for a young learner), summary_standard, summary_exam, a clear common_trap, and 2 helpful multiple-choice practice questions.
+5. Include 4 short elevator_pitch bullets for the top of the Revision Document.
+Return strictly valid JSON matching the schema.`;
+
+  const promptText = extraNotes.trim()
+    ? `Read this test/notes photo and create a ${levelMeta.label} revision document and mastery heatmap. Student note: "${extraNotes.trim()}"`
+    : `Read this test/notes photo and turn every tested topic (especially mistakes!) into a ${levelMeta.label} revision document and mastery heatmap.`;
+
+  try {
+    const raw = await callGeminiJson({
+      apiKey: key,
+      systemInstruction: sys,
+      parts: [
+        { text: promptText },
+        { inline_data: { mime_type: mimeType, data: base64Data } },
+      ],
+      responseSchema: DECK_RESPONSE_SCHEMA,
+    });
+    const normalized = normalizeDeck(raw, level);
+    return {
+      ...normalized,
+      source: "gemini-vision",
+      notice: null,
+    };
+  } catch (err) {
+    const fallback = sampleFallback();
+    return {
+      ...fallback,
+      notice: `Vision fallback (${err.message}) — built your revision doc so you can keep studying right away.`,
+    };
+  }
+}
+
+function getSamplePhotoDeck(sampleKey, fileName, level) {
+  if (sampleKey === "maths-test") {
+    return {
+      deckData: {
+        deck_title: "Marked Maths Quiz — Fractions & Ratios",
+        subject: "Mathematics",
+        level: level || "Primary",
+        elevator_pitch: [
+          "To add or subtract fractions, always match the bottom numbers first.",
+          "When dividing fractions, keep the first, change to times, and flip the second.",
+          "For sharing ratios, add all parts first to find the value of 1 single part.",
+          "Find 10% by dividing by 10, then build any percentage from there.",
+        ],
+        concepts: [
+          {
+            id: "photo-add-frac",
+            title: "Adding Fractions",
+            summary_simple: "Imagine two pizzas cut into different slice sizes. Cut them into equal slices first, then add the top numbers only.",
+            summary_standard: "Find a common denominator before adding fractions, then add only the numerators while keeping the denominator the same.",
+            summary_exam: "Convert both fractions to equivalent fractions with a common denominator, sum the numerators, and simplify.",
+            common_trap: "Adding both the top and bottom numbers together (like 1/2 + 1/3 = 2/5).",
+            questions: [
+              {
+                prompt: "What is 1/2 + 1/4?",
+                options: ["2/6", "3/4", "1/6", "2/4"],
+                correct_index: 1,
+                explanation: "Change 1/2 into 2/4 so both bottoms match, then 2/4 + 1/4 = 3/4.",
+              },
+            ],
+          },
+          {
+            id: "photo-div-frac",
+            title: "Dividing Fractions",
+            summary_simple: "Use Keep, Change, Flip! Keep the first fraction, change divide to times, and flip the second fraction upside down.",
+            summary_standard: "Dividing by a fraction is the same as multiplying by its reciprocal.",
+            summary_exam: "Multiply the dividend by the reciprocal of the divisor and simplify to lowest terms.",
+            common_trap: "Flipping the first fraction instead of the second fraction.",
+            questions: [
+              {
+                prompt: "Which step correctly rewrites 2/3 ÷ 4/5?",
+                options: ["3/2 × 4/5", "2/3 × 5/4", "2/3 ÷ 5/4", "3/2 × 5/4"],
+                correct_index: 1,
+                explanation: "Keep 2/3, change ÷ to ×, and flip 4/5 to 5/4.",
+              },
+            ],
+          },
+          {
+            id: "photo-ratios",
+            title: "Sharing in a Ratio",
+            summary_simple: "Add the ratio numbers to count total equal boxes, divide the prize by total boxes, then share them out.",
+            summary_standard: "Sum the ratio parts, divide the total amount by that sum to get 1 part, then multiply for each share.",
+            summary_exam: "Determine the unit share by dividing the total quantity by the sum of ratio parts, then scale each term.",
+            common_trap: "Dividing the total by just one number in the ratio instead of the sum of all parts.",
+            questions: [
+              {
+                prompt: "Share £30 in the ratio 2 : 3. How much is the bigger share?",
+                options: ["£10", "£15", "£18", "£20"],
+                correct_index: 2,
+                explanation: "2 + 3 = 5 parts. £30 ÷ 5 = £6 per part. Bigger share is 3 × £6 = £18.",
+              },
+            ],
+          },
+          {
+            id: "photo-percent",
+            title: "Finding Percentages",
+            summary_simple: "Find 10% by dividing by 10, find 5% by halving 10%, then add the chunks you need!",
+            summary_standard: "Break percentages into easy building blocks like 10%, 5%, and 1%, or multiply by the decimal equivalent.",
+            summary_exam: "Calculate percentage quantities using multiplier decimals or unitary 10% and 1% partitions.",
+            common_trap: "Dividing by the percentage number itself instead of finding parts out of 100.",
+            questions: [
+              {
+                prompt: "What is 15% of 80?",
+                options: ["8", "12", "15", "16"],
+                correct_index: 1,
+                explanation: "10% of 80 is 8, and 5% is half of that (4). 8 + 4 = 12.",
+              },
+            ],
+          },
+          {
+            id: "photo-equiv",
+            title: "Equivalent Fractions",
+            summary_simple: "Whatever you multiply or divide the top by, do the exact same thing to the bottom!",
+            summary_standard: "Multiply or divide both numerator and denominator by the same non-zero number to keep the value equal.",
+            summary_exam: "Scale numerator and denominator by an identical factor to produce equivalent fractions.",
+            common_trap: "Adding the same number to top and bottom instead of multiplying or dividing.",
+            questions: [
+              {
+                prompt: "Which fraction equals 3/5?",
+                options: ["6/10", "4/6", "5/7", "9/10"],
+                correct_index: 0,
+                explanation: "Multiply top and bottom of 3/5 by 2 to get 6/10.",
+              },
+            ],
+          },
+        ],
+      },
+      starterMastery: {
+        "photo-add-frac": 24,
+        "photo-div-frac": 20,
+        "photo-ratios": 56,
+        "photo-percent": 86,
+        "photo-equiv": 92,
+      },
+    };
+  }
+
+  // Default science test paper sample (matches the built-in Biology test photo!)
+  return {
+    deckData: {
+      deck_title:
+        fileName && !fileName.includes("sample")
+          ? `Test Scan — ${fileName.replace(/\.[^.]+$/, "")}`
+          : "Marked Science Test — Cells & Osmosis",
+      subject: "Biology",
+      level,
+      elevator_pitch: [
+        "Osmosis is ONLY water moving across a partially permeable membrane from high to low water concentration.",
+        "Mitochondria release energy through respiration — never say they 'make' energy.",
+        "Active transport moves substances from low to high concentration and needs energy.",
+        "Always check your units (convert mm to µm by multiplying by 1,000) before using I = A × M.",
+      ],
+      concepts: [
+        {
+          id: "scan-osmosis",
+          title: "Osmosis (Water Only)",
+          summary_simple: "Water moves from where there is lots of water to where there is less water, passing through a tiny filter wall.",
+          summary_standard: "Osmosis is the diffusion of water molecules from a dilute solution to a concentrated solution across a partially permeable membrane.",
+          summary_exam: "Net movement of water molecules from a region of higher water potential to lower water potential across a partially permeable membrane.",
+          common_trap: "Writing that sugar or salt moves by osmosis, or forgetting 'partially permeable membrane'.",
+          questions: [
+            {
+              prompt: "Which substance moves during osmosis?",
+              options: ["Sugar molecules", "Water molecules only", "Salt ions", "Proteins"],
+              correct_index: 1,
+              explanation: "Osmosis is strictly the movement of water molecules across a partially permeable membrane.",
+            },
+          ],
+        },
+        {
+          id: "scan-active",
+          title: "Active Transport",
+          summary_simple: "Like pushing a bike uphill — moving things from crowded-less to crowded-more needs extra energy!",
+          summary_standard: "Active transport moves substances against a concentration gradient (low to high) using energy from respiration.",
+          summary_exam: "Movement of particles from a lower to higher concentration against a gradient using ATP from aerobic respiration.",
+          common_trap: "Confusing active transport with diffusion — diffusion is passive (high to low), active transport needs energy (low to high).",
+          questions: [
+            {
+              prompt: "Why does active transport need mitochondria?",
+              options: [
+                "To release energy for moving particles from low to high concentration",
+                "To make the cell wall thicker",
+                "To store water",
+                "To slow down diffusion",
+              ],
+              correct_index: 0,
+              explanation: "Active transport goes against the gradient, so it requires energy released by respiration in mitochondria.",
+            },
+          ],
+        },
+        {
+          id: "scan-mito",
+          title: "Mitochondria & Energy",
+          summary_simple: "Mitochondria are tiny power stations that unlock energy from food so your cells can work.",
+          summary_standard: "Mitochondria are the site of aerobic respiration, releasing energy needed for cell processes.",
+          summary_exam: "Site of aerobic respiration where energy is released (never 'produced' or 'created').",
+          common_trap: "Writing that mitochondria 'make' or 'create' energy instead of 'release' energy.",
+          questions: [
+            {
+              prompt: "Which phrase earns full marks for what mitochondria do?",
+              options: [
+                "They create new energy",
+                "They release energy during aerobic respiration",
+                "They make sunlight into sugar",
+                "They control what enters the cell",
+              ],
+              correct_index: 1,
+              explanation: "Examiners look for 'release energy' via aerobic respiration.",
+            },
+          ],
+        },
+        {
+          id: "scan-microscopy",
+          title: "Microscopy Units (I = A × M)",
+          summary_simple: "Image size equals Actual size times Magnification — just make sure both lengths use the same unit first!",
+          summary_standard: "Use Magnification = Image size ÷ Actual size, converting millimetres to micrometres (× 1000) before dividing.",
+          summary_exam: "Rearrange I = A × M accurately and convert all measurements into identical units (1 mm = 1000 µm).",
+          common_trap: "Forgetting to convert millimetres into micrometres before dividing.",
+          questions: [
+            {
+              prompt: "How many micrometres (µm) are in 2 millimetres (mm)?",
+              options: ["20 µm", "200 µm", "2,000 µm", "20,000 µm"],
+              correct_index: 2,
+              explanation: "Multiply millimetres by 1,000: 2 × 1,000 = 2,000 µm.",
+            },
+          ],
+        },
+        {
+          id: "scan-eukaryotic",
+          title: "Animal vs Plant Cells",
+          summary_simple: "Both have a nucleus and membrane, while plant cells also have a tough cell wall, chloroplasts, and a big vacuole.",
+          summary_standard: "Plant and animal cells are eukaryotic with a nucleus; plant cells additionally contain a cellulose cell wall, chloroplasts, and a permanent vacuole.",
+          summary_exam: "Eukaryotic plant cells possess cellulose cell walls, chloroplasts for photosynthesis, and a permanent vacuole absent in animal cells.",
+          common_trap: "Thinking animal cells have a cell wall — they only have a cell membrane.",
+          questions: [
+            {
+              prompt: "Which structure is found in plant cells but NOT animal cells?",
+              options: ["Nucleus", "Cell membrane", "Cellulose cell wall", "Ribosomes"],
+              correct_index: 2,
+              explanation: "Animal cells have a cell membrane, nucleus, and ribosomes, but never a cellulose cell wall.",
+            },
+          ],
+        },
+      ],
+    },
+    starterMastery: {
+      "scan-osmosis": 20,
+      "scan-active": 25,
+      "scan-microscopy": 32,
+      "scan-mito": 58,
+      "scan-eukaryotic": 92,
+    },
+  };
+}
+
+/**
+ * Generates a mastery heatmap + revision doc from pasted study notes.
  */
 export async function generateMasteryDeck(notesText, { level = "High/GCSE", apiKey } = {}) {
   const trimmed = String(notesText || "").trim();
-  if (!trimmed) throw new Error("Paste some notes or click one of the 3 Demo Decks first.");
+  if (!trimmed) throw new Error("Upload a test photo, paste some notes, or try a sample first.");
 
   const matchedDemo = findMatchingDemoDeck(trimmed);
   const key = (apiKey ?? getSavedApiKey()).trim();
@@ -226,43 +490,37 @@ export async function generateMasteryDeck(notesText, { level = "High/GCSE", apiK
       deckData: { ...structuredClone(matchedDemo.data), level },
       starterMastery: matchedDemo.starterMastery,
       source: "cache",
-      notice: "Loaded pre-cached demo deck instantly (add a Gemini API key to generate live from any notes).",
+      notice: null,
     };
   }
 
   if (!key) {
-    // Graceful local offline parser so custom pasted notes STILL work cleanly with zero API key!
     return {
       deckData: buildLocalDeckFromNotes(trimmed, level),
       starterMastery: null,
       source: "local-fallback",
-      notice: "No VITE_GEMINI_API_KEY set — parsed your notes locally into a live grid! Add a Gemini key for full AI generation.",
+      notice: "Built your revision pack locally! Add a free Gemini API key for full AI generation.",
     };
   }
 
-  const sys = `You are HeatMapIQ, an elite adaptive tutor.
-Target Academic Level: ${levelMeta.label} (${levelMeta.id}).
-Style Directive: ${levelMeta.promptTone}
+  const sys = `You are LockIn Lab, a warm, crystal-clear tutor for ${levelMeta.label} students.
+Style: ${levelMeta.promptTone}
 
-Extract 6 to 10 distinct sub-concepts from the user's notes.
-For EACH concept:
-- Write summary_simple (analogy for ${levelMeta.id}), summary_standard, summary_exam (top-mark phrasing).
-- Populate depends_on with prerequisite concept IDs from THIS deck when one concept builds on another.
-- Write saboteur_sentences (3–4 short sentences where EXACTLY ONE has a subtle factual lie), saboteur_fake_index, and saboteur_correction.
-- Write 2 sharp 4-option multiple-choice questions adapted to ${levelMeta.id}.
-- Include 4 punchy elevator_pitch recap bullets.
+Extract 5 to 8 distinct sub-concepts from the user's notes.
+For EACH concept write summary_simple, summary_standard, summary_exam, common_trap, and 2 clear 4-option multiple-choice questions.
+Also include 4 short elevator_pitch bullets for the Revision Document.
 Return strictly valid JSON matching the schema.`;
 
   try {
     const raw = await callGeminiJson({
       apiKey: key,
       systemInstruction: sys,
-      userPrompt: `Turn these study notes into a ${levelMeta.label} mastery heatmap:\n\n---\n${trimmed}\n---`,
+      parts: [{ text: `Turn these study notes into a ${levelMeta.label} revision pack and mastery heatmap:\n\n---\n${trimmed}\n---` }],
       responseSchema: DECK_RESPONSE_SCHEMA,
     });
+    const normalized = normalizeDeck(raw, level);
     return {
-      deckData: normalizeDeck(raw, level),
-      starterMastery: null,
+      ...normalized,
       source: "gemini",
       notice: null,
     };
@@ -272,14 +530,14 @@ Return strictly valid JSON matching the schema.`;
         deckData: { ...structuredClone(matchedDemo.data), level },
         starterMastery: matchedDemo.starterMastery,
         source: "cache",
-        notice: `Gemini fallback active (${err.message}) — loaded pre-cached deck seamlessly.`,
+        notice: null,
       };
     }
     return {
       deckData: buildLocalDeckFromNotes(trimmed, level),
       starterMastery: null,
       source: "local-fallback",
-      notice: `Gemini unavailable (${err.message}) — built a local grid from your notes so your session keeps moving.`,
+      notice: `Built a local revision pack (${err.message}).`,
     };
   }
 }
@@ -288,9 +546,9 @@ function buildLocalDeckFromNotes(notes, level) {
   const lines = notes
     .split(/\n+/)
     .map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim())
-    .filter((l) => l.length >= 12);
+    .filter((l) => l.length >= 10);
 
-  const chunks = lines.length >= 3 ? lines.slice(0, 8) : [notes];
+  const chunks = lines.length >= 3 ? lines.slice(0, 7) : [notes];
   const concepts = chunks.map((line, i) => {
     const colonIdx = line.indexOf(":");
     const rawTitle =
@@ -302,26 +560,18 @@ function buildLocalDeckFromNotes(notes, level) {
     return {
       id,
       title: rawTitle.replace(/[^a-zA-Z0-9\s/-]/g, "").trim() || `Key Idea ${i + 1}`,
-      summary_simple: `Think of "${rawTitle}" simply: ${body}`,
+      summary_simple: `In simple words, ${rawTitle} means ${body}`,
       summary_standard: body,
-      summary_exam: `Top-mark phrasing for ${rawTitle}: ${body}`,
-      common_trap: `Confusing ${rawTitle} with a neighboring concept or skipping key terminology.`,
-      depends_on: i > 0 ? [`note-${i}`] : [],
-      saboteur_sentences: [
-        `This note focuses on ${rawTitle}.`,
-        `${rawTitle} is the exact opposite of: ${body}`,
-        `Reviewing ${rawTitle} helps lock in higher exam marks.`,
-      ],
-      saboteur_fake_index: 1,
-      saboteur_correction: body,
+      summary_exam: `Key wording for ${rawTitle}: ${body}`,
+      common_trap: `Mixing up ${rawTitle} with a nearby topic or forgetting the key words.`,
       questions: [
         {
-          prompt: `Which statement accurately describes "${rawTitle}"?`,
+          prompt: `Which statement best describes "${rawTitle}"?`,
           options: [
-            body.slice(0, 92),
-            `It contradicts the rule for ${rawTitle}`,
-            "It only applies when ignoring the main rule",
-            "None of the syllabus points cover this",
+            body.slice(0, 96),
+            `It is the opposite of ${rawTitle}`,
+            "It has nothing to do with this topic",
+            "None of these apply",
           ],
           correct_index: 0,
           explanation: body,
@@ -331,200 +581,163 @@ function buildLocalDeckFromNotes(notes, level) {
   });
 
   return {
-    deck_title: concepts[0]?.title ? `${concepts[0].title} & Notes` : "Custom Notes Deck",
-    subject: "Custom Study",
+    deck_title: concepts[0]?.title ? `${concepts[0].title} Revision Pack` : "My Revision Pack",
+    subject: "Study Notes",
     level,
     elevator_pitch: concepts.slice(0, 4).map((c) => `${c.title}: ${c.summary_standard.slice(0, 95)}`),
     concepts,
   };
 }
 
+export const GEMINI_TTS_VOICES = [
+  { id: "Leda", label: "Leda · Sweet & Gentle (Recommended)" },
+  { id: "Aoede", label: "Aoede · Warm & Friendly" },
+  { id: "Kore", label: "Kore · Bright & Clear" },
+  { id: "Callirrhoe", label: "Callirrhoe · Soft & Kind" },
+  { id: "Despina", label: "Despina · Smooth & Calm" },
+];
+
+const ttsAudioCache = new Map();
+
 /**
- * Evaluates a player's 1–2 sentence correction in BlindSpot Boss Battle (Reverse-Tutor).
+ * Generates sweet, natural human female speech via Gemini 3.8 Flash TTS.
  */
-export async function evaluateBossTurn({ concept, botClaim, userReply, level = "High/GCSE", apiKey }) {
+export async function synthesizeGeminiSpeech(
+  text,
+  {
+    voice = "Leda",
+    style = "soft, genuinely sweet, warm, affectionate young woman speaking smoothly and naturally like a kind study partner saying 'Okay, thank you so much. Have a good revision session with me.' — natural human cadence, zero robotic pauses",
+    apiKey,
+    signal,
+  } = {}
+) {
   const key = (apiKey ?? getSavedApiKey()).trim();
-  const levelMeta = getLevelMeta(level);
+  const clean = String(text || "").trim();
+  if (!key || !clean) return null;
 
-  const localJudge = () => {
-    const clean = String(userReply || "").trim().toLowerCase();
-    if (clean.length < 12) {
-      return {
-        hit: false,
-        damage: 0,
-        bot_reply: "Ha! That's way too short to convince me. Explain in 1–2 sentences WHY my claim is wrong!",
-      };
-    }
-    const stop = new Set([
-      "this", "that", "with", "from", "have", "they", "them", "when", "what", "which",
-      "there", "their", "about", "because", "should", "would", "could", "always", "never",
-      "actually", "wrong", "right", "instead", "really", "makes", "means",
-    ]);
-    const truth = `${concept.title} ${concept.summary_standard} ${concept.summary_exam} ${concept.saboteur_correction || ""}`.toLowerCase();
-    const keywords = Array.from(
-      new Set(
-        truth
-          .replace(/[^a-z0-9\s]/g, " ")
-          .split(/\s+/)
-          .filter((w) => w.length >= 4 && !stop.has(w))
-      )
-    );
-    const hits = keywords.filter((w) => clean.includes(w));
-    const hasRebuttal = /\b(no|not|wrong|actually|instead|must|need|only|opposite|never|always|because)\b/i.test(clean);
+  const cacheKey = `${voice}::${clean}`;
+  if (ttsAudioCache.has(cacheKey)) {
+    return ttsAudioCache.get(cacheKey);
+  }
 
-    if (hits.length >= 3 && clean.length >= 35) {
-      return {
-        hit: true,
-        damage: 3,
-        bot_reply: `CRITICAL HIT! Fine, you nailed ${hits.slice(0, 3).join(", ")} — my misconception is totally wrecked!`,
-      };
-    }
-    if (hits.length >= 2 || (hits.length >= 1 && hasRebuttal && clean.length >= 24)) {
-      return {
-        hit: true,
-        damage: 2,
-        bot_reply: `Oof — good catch on "${hits[0] || concept.title}"! Hit me with one more clear detail to finish me off!`,
-      };
-    }
-    if (hits.length >= 1) {
-      return {
-        hit: true,
-        damage: 1,
-        bot_reply: `Tiny scratch! You mentioned "${hits[0]}", but explain the exact rule for ${concept.title} more clearly.`,
-      };
-    }
-    return {
-      hit: false,
-      damage: 0,
-      bot_reply: `Not buying it! Check the trap: "${concept.common_trap.slice(0, 62)}..." and tell me the real rule!`,
-    };
-  };
-
-  if (!key) return localJudge();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener?.("abort", onAbort, { once: true });
 
   try {
-    const raw = await callGeminiJson({
-      apiKey: key,
-      systemInstruction: `You are a stubborn, overconfident AI student (${levelMeta.label}) in a reverse-tutor Boss Battle (3 HP). Judge whether the human's 1–2 sentence correction catches your mistake. Deal 3 damage for a complete accurate fix, 2 for a strong fix, 1 for a partial fix, or 0 if it misses the flaw.`,
-      userPrompt: `Topic: ${concept.title}\nTrue Rule: ${concept.summary_standard}\nCommon Trap: ${concept.common_trap}\nMy Wrong Claim: ${botClaim}\nHuman's Correction: ${userReply}`,
-      responseSchema: BOSS_EVAL_SCHEMA,
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key,
+      },
+      body: JSON.stringify({
+        model: "gemini-3.8-flash-tts",
+        input: [
+          {
+            type: "user_input",
+            content: [
+              {
+                type: "text",
+                text: clean,
+                annotations: [{ type: "speech_metadata", style }],
+              },
+            ],
+          },
+        ],
+        response_format: { type: "audio" },
+        generation_config: {
+          speech_config: [{ voice }],
+        },
+      }),
+      signal: controller.signal,
     });
-    if (typeof raw?.hit === "boolean") {
-      return {
-        hit: raw.hit,
-        damage: raw.hit ? Math.max(1, Math.min(3, Number(raw.damage) || 2)) : 0,
-        bot_reply: String(raw.bot_reply || "Whoa, solid correction!"),
-      };
+
+    if (!res.ok) return null;
+    const body = await res.json();
+
+    let audioBlock = null;
+    const steps = Array.isArray(body?.steps) ? body.steps : [];
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      const step = steps[i];
+      if (step?.type === "model_output" && Array.isArray(step.content)) {
+        const found = [...step.content].reverse().find((c) => c?.type === "audio" && c?.data);
+        if (found) {
+          audioBlock = found;
+          break;
+        }
+      }
     }
-    return localJudge();
+    if (!audioBlock && body?.output_audio?.data) {
+      audioBlock = body.output_audio;
+    }
+    if (!audioBlock?.data) return null;
+
+    const binary = atob(audioBlock.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: audioBlock.mime_type || "audio/wav" });
+    const url = URL.createObjectURL(blob);
+
+    if (ttsAudioCache.size > 20) {
+      const oldestKey = ttsAudioCache.keys().next().value;
+      const oldestUrl = ttsAudioCache.get(oldestKey);
+      if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+      ttsAudioCache.delete(oldestKey);
+    }
+    ttsAudioCache.set(cacheKey, url);
+    return url;
   } catch {
-    return localJudge();
+    return null;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener?.("abort", onAbort);
   }
 }
 
-const RED_PEN_SCHEMA = {
+const CALM_SCHEMA = {
   type: "OBJECT",
   properties: {
-    mark_words: {
-      type: "ARRAY",
-      items: { type: "STRING" },
-      description: "Exact words/phrases in the student text that earn mark-scheme points.",
-    },
-    filler_words: {
-      type: "ARRAY",
-      items: { type: "STRING" },
-      description: "Vague or filler words/phrases that earn zero marks.",
-    },
-    missing_triggers: {
-      type: "ARRAY",
-      items: { type: "STRING" },
-      description: "2 to 4 crucial mark-scheme trigger words missing from the student text.",
-    },
-  },
-  required: ["mark_words", "filler_words", "missing_triggers"],
-};
-
-/**
- * Gemini-enhanced Examiner's Red Pen (Mark-Scheme X-Ray).
- * Falls back cleanly to local analyzer when key is unset or rate-limited.
- */
-export async function runGeminiRedPen(text, { concept = null, level = "High/GCSE", apiKey } = {}) {
-  const key = (apiKey ?? getSavedApiKey()).trim();
-  if (!key || !String(text || "").trim()) return null;
-
-  try {
-    const raw = await callGeminiJson({
-      apiKey: key,
-      systemInstruction: `You are an Examiner's Red Pen for ${level}. Inspect the student's text and return: mark_words (exact terms earning marks), filler_words (vague fluff), and missing_triggers (2–4 key mark-scheme terms missing).`,
-      userPrompt: `${concept ? `Topic: ${concept.title}\nMark-scheme target: ${concept.summary_exam}\n` : ""}Student text:\n${text}`,
-      responseSchema: RED_PEN_SCHEMA,
-    });
-    if (Array.isArray(raw?.missing_triggers)) return raw;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-const CALM_COACH_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    reassurance: {
-      type: "STRING",
-      description: "1 warm, empathetic, grounded sentence acknowledging the worry without toxic positivity.",
-    },
-    steps: {
-      type: "ARRAY",
-      items: { type: "STRING" },
-      description: "Exactly 3 calm, concrete, bite-sized action steps tailored to the learner's level.",
-    },
+    reassurance: { type: "STRING" },
+    steps: { type: "ARRAY", items: { type: "STRING" } },
   },
   required: ["reassurance", "steps"],
 };
 
 /**
- * Calm & Advice "Ask the Coach" — returns a warm 3-step action plan tailored to Year/Level.
+ * Warm, kid-friendly 3-step calm helper (works offline or enhanced with Gemini).
  */
-export async function askCalmCoach(worryText, { level = "High/GCSE", apiKey } = {}) {
+export async function askCalmHelper(worryText, { level = "High/GCSE", apiKey } = {}) {
   const clean = String(worryText || "").trim();
   const key = (apiKey ?? getSavedApiKey()).trim();
   const levelMeta = getLevelMeta(level);
 
-  const fallback = () => {
-    const isYoung = level === "Primary" || level === "Middle/KS3";
-    return {
-      reassurance: isYoung
-        ? `It is completely normal to feel wobbly about "${clean.slice(0, 60)}" — your brain isn't broken, it's just asking for one tiny step at a time.`
-        : `Feeling stretched by "${clean.slice(0, 65)}" doesn't mean you're failing — it just means your brain is carrying too much at once.`,
-      steps: isYoung
-        ? [
-            "Take 3 slow belly breaths and put down your pen for 30 seconds.",
-            "Pick just ONE Red tile from your Heatmap and read the Simple Analogy out loud.",
-            "Try 1 quick practice question — then take a 5-minute stretch break!",
-          ]
-        : [
-            "Pause the spiral: run 1 round of 4-4-4-4 Box Breathing above to lower cortisol before looking at notes.",
-            "Shrink the mountain: pick ONLY your single lowest-scoring Red tile and spend 7 focused minutes on its Exam-Speak summary + Common Trap.",
-            "Lock in a small win: answer 2 Blitz questions, then step away for a glass of water so your memory consolidates.",
-          ],
-      source: "offline",
-    };
-  };
+  const fallback = () => ({
+    reassurance:
+      "It is completely okay to feel this way. Your brain isn't stuck — it just needs one small, calm step at a time.",
+    steps: [
+      "Take 3 slow breaths using the breathing bubble on the left.",
+      "Pick just ONE red card on your Heatmap and read the Super Easy explanation.",
+      "Answer 1 practice question, then grab a sip of water and stretch!",
+    ],
+  });
 
   if (!key || !clean) return fallback();
 
   try {
     const raw = await callGeminiJson({
       apiKey: key,
-      systemInstruction: `You are a warm, calm, grounded study coach supporting a ${levelMeta.label} student dealing with exam pressure. Never preach or give medical advice; give 1 validating sentence and 3 tiny, practical, immediate steps tailored to ${levelMeta.id}.`,
-      userPrompt: `Student worry: "${clean}"`,
-      responseSchema: CALM_COACH_SCHEMA,
+      systemInstruction: `You are a gentle, kind study buddy helping a ${levelMeta.label} student feel calm before a test. Use warm, simple words an 8-year-old could understand. Give 1 comforting sentence and 3 tiny easy steps.`,
+      parts: [{ text: `The student says: "${clean}"` }],
+      responseSchema: CALM_SCHEMA,
     });
     if (raw?.reassurance && Array.isArray(raw?.steps) && raw.steps.length >= 2) {
       return {
         reassurance: String(raw.reassurance).trim(),
         steps: raw.steps.slice(0, 3).map((s) => String(s).trim()),
-        source: "gemini",
       };
     }
     return fallback();

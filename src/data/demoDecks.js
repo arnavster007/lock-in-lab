@@ -1,6 +1,6 @@
 /**
  * 3 One-Click Pre-Cached Demo Decks spanning Primary/KS3, High/GCSE, and University/Coding.
- * Strictly conforms to the required HeatMapIQ Gemini API JSON schema.
+ * Strictly conforms to the required LockIn Lab Gemini API JSON schema.
  */
 
 export const DEMO_DECKS = [

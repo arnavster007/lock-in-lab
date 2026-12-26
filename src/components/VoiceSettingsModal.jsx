@@ -1,6 +1,15 @@
-import React, { useEffect, useState } from "react";
-import { Mic, Volume2, Square, RotateCcw, X } from "lucide-react";
-import { DEFAULT_VOICE_SETTINGS, speakWithVoiceSettings } from "../utils/state";
+import React, { useEffect, useMemo, useState } from "react";
+import { Mic, Volume2, Square, RotateCcw, X, Sparkles } from "lucide-react";
+import {
+  DEFAULT_VOICE_SETTINGS,
+  isRoboticVoice,
+  pickBestNaturalVoice,
+  rankNaturalVoices,
+  scoreSweetFemaleVoice,
+  speakWithVoiceSettings,
+  stopSpeaking,
+} from "../utils/state";
+import { GEMINI_TTS_VOICES, getSavedApiKey, saveApiKey } from "../services/gemini";
 
 export default function VoiceSettingsModal({
   voiceSettings = DEFAULT_VOICE_SETTINGS,
@@ -9,37 +18,42 @@ export default function VoiceSettingsModal({
 }) {
   const settings = { ...DEFAULT_VOICE_SETTINGS, ...voiceSettings };
   const [voices, setVoices] = useState([]);
+  const [showAllVoices, setShowAllVoices] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [apiKeyDraft, setApiKeyDraft] = useState(getSavedApiKey);
+  const [hasGeminiKey, setHasGeminiKey] = useState(() => Boolean(getSavedApiKey()));
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return undefined;
     const load = () => {
       const all = window.speechSynthesis.getVoices() || [];
-      const sorted = [...all].sort((a, b) => {
-        const aEn = /^en/i.test(a.lang) ? 0 : 1;
-        const bEn = /^en/i.test(b.lang) ? 0 : 1;
-        return aEn !== bEn ? aEn - bEn : a.name.localeCompare(b.name);
-      });
-      setVoices(sorted);
+      setVoices(rankNaturalVoices(all));
     };
     load();
     window.speechSynthesis.addEventListener?.("voiceschanged", load);
     return () => {
       window.speechSynthesis.removeEventListener?.("voiceschanged", load);
-      window.speechSynthesis.cancel();
+      stopSpeaking();
     };
   }, []);
 
+  const bestAutoVoice = useMemo(() => pickBestNaturalVoice(voices), [voices]);
+
+  const visibleVoices = useMemo(() => {
+    if (showAllVoices) return voices;
+    const filtered = voices.filter((v) => !isRoboticVoice(v) && /^en/i.test(v.lang));
+    return filtered.length > 0 ? filtered : voices.filter((v) => !isRoboticVoice(v));
+  }, [voices, showAllVoices]);
+
   function handleTestVoice() {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     if (testing) {
-      window.speechSynthesis.cancel();
+      stopSpeaking();
       setTesting(false);
       return;
     }
     setTesting(true);
     speakWithVoiceSettings(
-      "HeatMapIQ Audio Flash-Cram ready! Turning your Red BlindSpots Green, one concept at a time.",
+      "Okay, thank you so much. Have a good revision session with me.",
       settings,
       { onEnd: () => setTesting(false) }
     );
@@ -48,7 +62,10 @@ export default function VoiceSettingsModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      onClick={onClose}
+      onClick={() => {
+        stopSpeaking();
+        onClose();
+      }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="voice-modal-title"
@@ -62,7 +79,7 @@ export default function VoiceSettingsModal({
           <div>
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-cyan-300">
               <Mic className="h-3.5 w-3.5" />
-              Audio Flash-Cram Voice
+              Read-Aloud Helper
             </span>
             <h2 id="voice-modal-title" className="mt-0.5 font-display text-xl font-bold text-white">
               Voice Settings
@@ -70,7 +87,10 @@ export default function VoiceSettingsModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              stopSpeaking();
+              onClose();
+            }}
             aria-label="Close voice settings"
             className="rounded-xl border border-slate-700 p-1.5 text-slate-400 hover:text-white"
           >
@@ -78,70 +98,159 @@ export default function VoiceSettingsModal({
           </button>
         </div>
 
-        {/* Voice Dropdown */}
+        {/* Gemini Sweet Human AI Voice */}
+        <div className="elevated-card rounded-xl border p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-cyan-300 shrink-0" />
+              <div>
+                <div className="text-xs font-bold text-white">Human-Like AI Voice (Gemini)</div>
+                <div className="text-[11px] text-slate-400">
+                  {hasGeminiKey
+                    ? "On — ultra-natural, sweet human female voice"
+                    : "Paste a free Gemini key below for truly human voice"}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateVoiceSettings({ useGeminiVoice: !(settings.useGeminiVoice !== false) })
+              }
+              disabled={!hasGeminiKey}
+              className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold transition ${
+                hasGeminiKey && settings.useGeminiVoice !== false
+                  ? "bg-cyan-400 text-slate-950"
+                  : "border border-slate-700 bg-slate-900 text-slate-400"
+              } disabled:opacity-50`}
+            >
+              {hasGeminiKey && settings.useGeminiVoice !== false ? "ON" : "OFF"}
+            </button>
+          </div>
+
+          {!hasGeminiKey && (
+            <div className="flex gap-2">
+              <input
+                type="password"
+                value={apiKeyDraft}
+                onChange={(e) => setApiKeyDraft(e.target.value)}
+                placeholder="Paste free Gemini API key..."
+                className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-[11px] text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  saveApiKey(apiKeyDraft);
+                  setHasGeminiKey(Boolean(apiKeyDraft.trim()));
+                }}
+                className="rounded-xl bg-cyan-400 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-cyan-300"
+              >
+                Enable
+              </button>
+            </div>
+          )}
+
+          {hasGeminiKey && settings.useGeminiVoice !== false && (
+            <select
+              aria-label="AI Female Voice"
+              value={settings.geminiVoice || "Leda"}
+              onChange={(e) => onUpdateVoiceSettings({ geminiVoice: e.target.value })}
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-white focus:border-cyan-400 focus:outline-none"
+            >
+              {GEMINI_TTS_VOICES.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {/* Browser Natural Female Voice Dropdown */}
         <div className="space-y-1.5">
-          <label
-            htmlFor="voice-name-select"
-            className="block font-mono text-[11px] font-bold uppercase text-slate-300"
-          >
-            Narrator Voice
-          </label>
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="voice-name-select"
+              className="block font-mono text-[11px] font-bold uppercase text-slate-300"
+            >
+              {hasGeminiKey && settings.useGeminiVoice !== false
+                ? "Backup Browser Voice"
+                : "Reader Voice"}
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-[10px] text-slate-400">
+              <input
+                type="checkbox"
+                checked={showAllVoices}
+                onChange={(e) => setShowAllVoices(e.target.checked)}
+                className="accent-cyan-400"
+              />
+              Show all
+            </label>
+          </div>
           <select
             id="voice-name-select"
             value={settings.voiceName}
             onChange={(e) => onUpdateVoiceSettings({ voiceName: e.target.value })}
             className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-semibold text-white focus:border-cyan-400 focus:outline-none"
           >
-            <option value="">Browser Default</option>
-            {voices.map((v) => (
-              <option key={`${v.name}-${v.lang}`} value={v.name}>
-                {v.name} ({v.lang})
-              </option>
-            ))}
+            <option value="">
+              {bestAutoVoice
+                ? `Auto — Sweetest Voice (${bestAutoVoice.name})`
+                : "Auto — Sweetest Female Voice"}
+            </option>
+            {visibleVoices.map((v) => {
+              const sweetTop = scoreSweetFemaleVoice(v) >= 160;
+              return (
+                <option key={`${v.name}-${v.lang}`} value={v.name}>
+                  {sweetTop ? "★ " : ""}
+                  {v.name} ({v.lang})
+                </option>
+              );
+            })}
           </select>
         </div>
 
-        {/* Speed Slider (0.75 to 1.5) */}
+        {/* Speed Slider */}
         <div className="elevated-card rounded-xl border p-4 space-y-2">
           <div className="flex items-center justify-between font-mono text-xs font-bold">
-            <span className="text-slate-300">Speech Rate (Speed)</span>
+            <span className="text-slate-300">Speed</span>
             <span className="text-cyan-300">{Number(settings.voiceRate).toFixed(2)}×</span>
           </div>
           <input
             type="range"
-            min="0.75"
-            max="1.5"
-            step="0.05"
+            min="0.8"
+            max="1.4"
+            step="0.02"
             value={settings.voiceRate}
             onChange={(e) => onUpdateVoiceSettings({ voiceRate: Number(e.target.value) })}
             className="w-full cursor-pointer accent-cyan-400"
           />
           <div className="flex justify-between font-mono text-[10px] text-slate-500">
-            <span>0.75× Slower</span>
-            <span>1.0× Normal</span>
-            <span>1.5× Fast Cram</span>
+            <span>Slower</span>
+            <span>1.0× Natural</span>
+            <span>Faster</span>
           </div>
         </div>
 
-        {/* Pitch Slider (0.8 to 1.2) */}
+        {/* Warmth / Pitch Slider */}
         <div className="elevated-card rounded-xl border p-4 space-y-2">
           <div className="flex items-center justify-between font-mono text-xs font-bold">
-            <span className="text-slate-300">Voice Pitch</span>
+            <span className="text-slate-300">Voice Tone</span>
             <span className="text-indigo-300">{Number(settings.voicePitch).toFixed(2)}</span>
           </div>
           <input
             type="range"
-            min="0.8"
-            max="1.2"
-            step="0.05"
+            min="0.85"
+            max="1.25"
+            step="0.02"
             value={settings.voicePitch}
             onChange={(e) => onUpdateVoiceSettings({ voicePitch: Number(e.target.value) })}
             className="w-full cursor-pointer accent-indigo-400"
           />
           <div className="flex justify-between font-mono text-[10px] text-slate-500">
-            <span>0.80 Deeper</span>
-            <span>1.00 Natural</span>
-            <span>1.20 Brighter</span>
+            <span>Deeper</span>
+            <span>1.00 Most Natural</span>
+            <span>Brighter</span>
           </div>
         </div>
 
@@ -172,7 +281,10 @@ export default function VoiceSettingsModal({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                stopSpeaking();
+                onClose();
+              }}
               className="rounded-xl bg-cyan-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-cyan-300"
             >
               Done
