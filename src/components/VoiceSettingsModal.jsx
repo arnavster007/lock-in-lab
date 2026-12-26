@@ -187,8 +187,8 @@ export default function VoiceSettingsModal({
                 </div>
                 <div className="text-[11px] text-slate-400">
                   {hasGeminiKey
-                    ? `Using studio-human Gemini 3.8 TTS (${activeGender === "male" ? "Achird" : "Sulafat"})`
-                    : "Paste your Gemini key to activate Sulafat & Achird human voices"}
+                    ? `Using studio-human Gemini TTS (${activeGender === "male" ? "Achird" : "Leda"})`
+                    : "Paste your Gemini key to activate Leda & Achird human voices"}
                 </div>
               </div>
             </div>

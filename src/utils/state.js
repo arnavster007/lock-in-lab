@@ -4,12 +4,12 @@ import { getSavedApiKey, synthesizeGeminiSpeech } from "../services/gemini.js";
 export const STORAGE_KEY = "lockin_lab_state_v2";
 
 export const DEFAULT_VOICE_SETTINGS = {
-  voiceGender: "female", // "female" (Sulafat) | "male" (Achird)
+  voiceGender: "female", // "female" (Leda) | "male" (Achird)
   voiceName: "",         // empty = Auto (best natural voice for selected gender)
-  voiceRate: 0.98,       // relaxed, human conversational pace
+  voiceRate: 1.0,        // natural studio pace
   voicePitch: 1.0,       // keep at 1.0 to avoid robotic browser pitch-shift distortion
-  useGeminiVoice: true,  // uses Gemini 3.8 Flash TTS when API key is saved
-  geminiVoice: "Sulafat",// Sulafat (Sweet Female) or Achird (Sweet Male)
+  useGeminiVoice: true,  // uses Gemini TTS when API key is saved
+  geminiVoice: "Leda",   // Leda (Sweet Female) or Achird (Sweet Male)
 };
 
 /* ---------------- SWEET HUMAN FEMALE VOICE ENGINE ---------------- */
@@ -252,8 +252,8 @@ export function speakWithVoiceSettings(
     const controller = new AbortController();
     activeSpeechAbort = controller;
     const isMale = settings.geminiVoice === "Achird" || settings.voiceGender === "male";
-    const targetGeminiVoice = isMale ? "Achird" : "Sulafat";
-    const targetStyle = isMale ? "soft, sweet, warm, friendly" : "soft, sweet, warm, smiling";
+    const targetGeminiVoice = isMale ? "Achird" : "Leda";
+    const targetStyle = "warm, sweet, gentle";
 
     // Pre-create Audio synchronously inside user click gesture so Chrome/Safari never block playback
     const audio = new Audio();
@@ -503,9 +503,17 @@ export function loadState() {
       return createInitialState();
     }
     const merged = { ...createInitialState(), ...parsed };
-    // Reset older shifted pitch (1.06) back to clean un-distorted 1.0
-    if (merged.voiceSettings && merged.voiceSettings.voicePitch === 1.06) {
-      merged.voiceSettings = { ...merged.voiceSettings, voicePitch: 1.0, voiceRate: 0.98 };
+    // Reset older shifted pitch (1.06) or Sulafat default to Leda
+    if (merged.voiceSettings) {
+      const vs = { ...merged.voiceSettings };
+      if (vs.voicePitch === 1.06) {
+        vs.voicePitch = 1.0;
+        vs.voiceRate = 1.0;
+      }
+      if (vs.geminiVoice === "Sulafat") {
+        vs.geminiVoice = "Leda";
+      }
+      merged.voiceSettings = vs;
     }
     return merged;
   } catch {
