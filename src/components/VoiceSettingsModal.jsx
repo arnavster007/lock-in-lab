@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Mic,
   Volume2,
@@ -7,17 +7,15 @@ import {
   X,
   Sparkles,
   CheckCircle2,
-  KeyRound,
   Loader2,
   AlertCircle,
 } from "lucide-react";
 import {
   DEFAULT_VOICE_SETTINGS,
-  pickBestNaturalVoice,
   speakWithVoiceSettings,
   stopSpeaking,
 } from "../utils/state";
-import { GEMINI_TTS_VOICES, getSavedApiKey, saveApiKey } from "../services/gemini";
+import { KOKORO_VOICES } from "../services/kokoro";
 
 export default function VoiceSettingsModal({
   voiceSettings = DEFAULT_VOICE_SETTINGS,
@@ -25,37 +23,22 @@ export default function VoiceSettingsModal({
   onClose,
 }) {
   const settings = { ...DEFAULT_VOICE_SETTINGS, ...voiceSettings };
-  const [voices, setVoices] = useState([]);
   const [testing, setTesting] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState(null);
-  const [apiKeyDraft, setApiKeyDraft] = useState(getSavedApiKey);
-  const [hasGeminiKey, setHasGeminiKey] = useState(() => Boolean(getSavedApiKey()));
 
-  useEffect(() => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return undefined;
-    const load = () => setVoices(window.speechSynthesis.getVoices() || []);
-    load();
-    window.speechSynthesis.addEventListener?.("voiceschanged", load);
-    return () => {
-      window.speechSynthesis.removeEventListener?.("voiceschanged", load);
-      stopSpeaking();
-    };
-  }, []);
+  useEffect(() => () => stopSpeaking(), []);
 
   const activeGender =
-    settings.voiceGender === "male" || settings.geminiVoice === "Achird" ? "male" : "female";
-
-  const femaleFallback = useMemo(() => pickBestNaturalVoice(voices, "female"), [voices]);
-  const maleFallback = useMemo(() => pickBestNaturalVoice(voices, "male"), [voices]);
+    settings.voiceGender === "male" || settings.kokoroVoice === "am_michael" ? "male" : "female";
 
   function handleSelectVoice(voiceOption) {
     stopSpeaking();
     setTesting(false);
+    setVoiceStatus(null);
     onUpdateVoiceSettings({
       voiceGender: voiceOption.gender,
-      geminiVoice: voiceOption.id,
+      kokoroVoice: voiceOption.id,
       voiceName: "",
-      useGeminiVoice: true,
     });
   }
 
@@ -66,18 +49,12 @@ export default function VoiceSettingsModal({
       setVoiceStatus(null);
       return;
     }
-    const trimmedKey = apiKeyDraft.trim();
-    if (trimmedKey) {
-      saveApiKey(trimmedKey);
-      setHasGeminiKey(true);
-    }
     setTesting(true);
     setVoiceStatus(null);
     speakWithVoiceSettings(
       "Okay, thank you so much. Have a good revision session with me.",
       settings,
       {
-        apiKey: trimmedKey || getSavedApiKey(),
         onStatus: (st) => setVoiceStatus(st),
         onEnd: () => setTesting(false),
       }
@@ -102,9 +79,9 @@ export default function VoiceSettingsModal({
         {/* Header */}
         <div className="flex items-start justify-between border-b border-slate-800 pb-3.5">
           <div>
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-300">
               <Mic className="h-3.5 w-3.5" />
-              Gemini 3.8 TTS · Sweet Study Voices
+              Free Kokoro-82M Neural Voice · No API Key Needed
             </span>
             <h2 id="voice-modal-title" className="mt-0.5 font-display text-xl font-bold text-white">
               Choose Your Study Voice
@@ -123,12 +100,11 @@ export default function VoiceSettingsModal({
           </button>
         </div>
 
-        {/* 2 Sweetest Voice Cards: One Female (Sulafat) & One Male (Achird) */}
+        {/* 2 Free Sweet Kokoro Voices: Heart (US Female) & Michael (US Male) */}
         <div className="grid gap-3 sm:grid-cols-2">
-          {GEMINI_TTS_VOICES.map((v) => {
+          {KOKORO_VOICES.map((v) => {
             const isSelected = activeGender === v.gender;
             const isFemale = v.gender === "female";
-            const backupName = isFemale ? femaleFallback?.name : maleFallback?.name;
 
             return (
               <button
@@ -162,72 +138,15 @@ export default function VoiceSettingsModal({
 
                 <div className="mt-3 font-display text-lg font-bold text-white">{v.title}</div>
                 <div className="font-mono text-xs font-bold text-cyan-300">
-                  Gemini Voice: {v.voiceName}
+                  Kokoro: {v.voiceName}
                 </div>
                 <p className="mt-1 text-xs text-slate-300">{v.tagline}</p>
-
-                {!hasGeminiKey && backupName && (
-                  <p className="mt-2.5 font-mono text-[10px] text-slate-400">
-                    Offline backup: {backupName}
-                  </p>
-                )}
+                <span className="mt-2.5 inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                  100% Free · Zero API Key
+                </span>
               </button>
             );
           })}
-        </div>
-
-        {/* Gemini API Key Bar */}
-        <div className="elevated-card rounded-2xl border p-4 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-cyan-300 shrink-0" />
-              <div>
-                <div className="text-xs font-bold text-white">
-                  {hasGeminiKey ? "Gemini API Key Connected" : "Connect Your Gemini API Key"}
-                </div>
-                <div className="text-[11px] text-slate-400">
-                  {hasGeminiKey
-                    ? `Using studio-human Gemini TTS (${activeGender === "male" ? "Achird" : "Leda"})`
-                    : "Paste your Gemini key to activate Leda & Achird human voices"}
-                </div>
-              </div>
-            </div>
-            {hasGeminiKey && (
-              <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-emerald-300">
-                ACTIVE
-              </span>
-            )}
-          </div>
-
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <KeyRound className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-500" />
-              <input
-                type="password"
-                value={apiKeyDraft}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setApiKeyDraft(val);
-                  if (val.trim().length >= 20) {
-                    saveApiKey(val.trim());
-                    setHasGeminiKey(true);
-                  }
-                }}
-                placeholder="Paste your Gemini API key..."
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-8 pr-3 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                saveApiKey(apiKeyDraft);
-                setHasGeminiKey(Boolean(apiKeyDraft.trim()));
-              }}
-              className="rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-cyan-300"
-            >
-              Save Key
-            </button>
-          </div>
         </div>
 
         {/* Simple Speed Slider */}
@@ -252,29 +171,42 @@ export default function VoiceSettingsModal({
           </div>
         </div>
 
-        {/* Live Engine Status Banner (tells you if Gemini 3.8 TTS or Browser fallback played) */}
+        {/* Live Status Banner */}
         {voiceStatus && (
           <div
-            className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
-              voiceStatus.engine === "gemini"
+            className={`space-y-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+              voiceStatus.engine === "kokoro"
                 ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
                 : "border-amber-400/40 bg-amber-500/10 text-amber-200"
             }`}
           >
-            {voiceStatus.state === "loading" ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-cyan-300" />
-            ) : voiceStatus.engine === "gemini" ? (
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-            ) : (
-              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <div className="flex items-center gap-2">
+              {voiceStatus.state === "loading" ? (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-cyan-300" />
+              ) : voiceStatus.engine === "kokoro" ? (
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+              ) : (
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              )}
+              <span>
+                {voiceStatus.state === "loading"
+                  ? voiceStatus.progress > 0 && voiceStatus.progress < 100
+                    ? `Loading free Kokoro voice (${voiceStatus.voice})… ${voiceStatus.progress}%`
+                    : `Preparing Kokoro voice (${voiceStatus.voice})…`
+                  : voiceStatus.engine === "kokoro"
+                  ? `Playing Kokoro-82M Human Voice: ${voiceStatus.voice} (Free · No API Key!)`
+                  : voiceStatus.error || "Using offline browser backup voice."}
+              </span>
+            </div>
+
+            {voiceStatus.state === "loading" && voiceStatus.progress > 0 && voiceStatus.progress < 100 && (
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all"
+                  style={{ width: `${voiceStatus.progress}%` }}
+                />
+              </div>
             )}
-            <span>
-              {voiceStatus.state === "loading"
-                ? `Generating sweet Gemini voice (${voiceStatus.voice})…`
-                : voiceStatus.engine === "gemini"
-                ? `Playing Gemini Human Voice: ${voiceStatus.voice} (${voiceStatus.model})`
-                : voiceStatus.error || "Using built-in browser voice — paste your Gemini API key above for real human voice."}
-            </span>
           </div>
         )}
 

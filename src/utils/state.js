@@ -1,15 +1,14 @@
 import { DEMO_DECKS } from "../data/demoDecks.js";
-import { getSavedApiKey, synthesizeGeminiSpeech } from "../services/gemini.js";
+import { synthesizeKokoroSpeech } from "../services/kokoro.js";
 
 export const STORAGE_KEY = "lockin_lab_state_v2";
 
 export const DEFAULT_VOICE_SETTINGS = {
-  voiceGender: "female", // "female" (Leda) | "male" (Achird)
-  voiceName: "",         // empty = Auto (best natural voice for selected gender)
+  voiceGender: "female", // "female" (Heart US) | "male" (Michael US)
+  kokoroVoice: "af_heart", // Free in-browser Kokoro-82M neural voice (zero API key!)
+  voiceName: "",         // backup browser voice if offline before first download
   voiceRate: 1.0,        // natural studio pace
-  voicePitch: 1.0,       // keep at 1.0 to avoid robotic browser pitch-shift distortion
-  useGeminiVoice: true,  // uses Gemini TTS when API key is saved
-  geminiVoice: "Leda",   // Leda (Sweet Female) or Achird (Sweet Male)
+  voicePitch: 1.0,       // un-shifted natural pitch
 };
 
 /* ---------------- SWEET HUMAN FEMALE VOICE ENGINE ---------------- */
@@ -234,7 +233,7 @@ function speakViaSmoothBrowser(text, voiceSettings, speechId, { onEnd } = {}) {
 export function speakWithVoiceSettings(
   text,
   voiceSettings = DEFAULT_VOICE_SETTINGS,
-  { onEnd, onStatus, apiKey } = {}
+  { onEnd, onStatus } = {}
 ) {
   if (typeof window === "undefined") return false;
   stopSpeaking();
@@ -246,92 +245,80 @@ export function speakWithVoiceSettings(
     return false;
   }
 
-  const effectiveKey = String(apiKey ?? getSavedApiKey()).trim();
-  const useGemini = settings.useGeminiVoice !== false && Boolean(effectiveKey);
-  if (useGemini) {
-    const controller = new AbortController();
-    activeSpeechAbort = controller;
-    const isMale = settings.geminiVoice === "Achird" || settings.voiceGender === "male";
-    const targetGeminiVoice = isMale ? "Achird" : "Leda";
-    const targetStyle = "warm, sweet, gentle";
+  const isMale = settings.voiceGender === "male" || settings.kokoroVoice === "am_michael";
+  const targetKokoroVoice = isMale ? "am_michael" : "af_heart";
+  const targetLabel = isMale ? "Michael (US)" : "Heart (US)";
 
-    // Pre-create Audio synchronously inside user click gesture so Chrome/Safari never block playback
-    const audio = new Audio();
-    activeAudioEl = audio;
-    onStatus?.({ state: "loading", engine: "gemini", voice: targetGeminiVoice });
+  // Pre-create Audio synchronously inside user click gesture so Chrome/Safari allow playback
+  const audio = new Audio();
+  activeAudioEl = audio;
+  onStatus?.({ state: "loading", engine: "kokoro", voice: targetLabel, progress: 0 });
 
-    synthesizeGeminiSpeech(cleanText, {
-      voice: targetGeminiVoice,
-      style: targetStyle,
-      apiKey: effectiveKey,
-      signal: controller.signal,
-    })
-      .then((result) => {
-        if (speechId !== activeSpeechId) return;
-        if (!result?.url) {
-          activeAudioEl = null;
-          onStatus?.({
-            state: "fallback",
-            engine: "browser",
-            voice: targetGeminiVoice,
-            error: result?.error || "Gemini TTS unavailable",
-          });
-          speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
-          return;
-        }
-        audio.src = result.url;
-        audio.playbackRate = Math.max(0.8, Math.min(1.4, Number(settings.voiceRate) || 0.98));
-        audio.onended = () => {
-          if (speechId !== activeSpeechId) return;
-          activeAudioEl = null;
-          onEnd?.();
-        };
-        audio.onerror = () => {
-          if (speechId !== activeSpeechId) return;
-          activeAudioEl = null;
-          onStatus?.({
-            state: "fallback",
-            engine: "browser",
-            error: "Could not decode Gemini audio — used browser backup.",
-          });
-          speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
-        };
+  synthesizeKokoroSpeech(cleanText, {
+    voice: targetKokoroVoice,
+    onProgress: (pct) => {
+      if (speechId !== activeSpeechId) return;
+      onStatus?.({ state: "loading", engine: "kokoro", voice: targetLabel, progress: pct });
+    },
+  })
+    .then((result) => {
+      if (speechId !== activeSpeechId) return;
+      if (!result?.url) {
+        activeAudioEl = null;
         onStatus?.({
-          state: "playing",
-          engine: "gemini",
-          voice: targetGeminiVoice,
-          model: result.model || "gemini-3.8-flash-tts",
+          state: "fallback",
+          engine: "browser",
+          error: result?.error || "Kokoro voice unavailable — used browser backup.",
         });
-        audio.play().catch((playErr) => {
-          if (speechId !== activeSpeechId) return;
-          activeAudioEl = null;
-          onStatus?.({
-            state: "fallback",
-            engine: "browser",
-            error: playErr?.message || "Browser blocked audio playback",
-          });
-          speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
-        });
-      })
-      .catch((err) => {
+        speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
+        return;
+      }
+
+      audio.src = result.url;
+      audio.playbackRate = Math.max(0.8, Math.min(1.4, Number(settings.voiceRate) || 1.0));
+      audio.onended = () => {
+        if (speechId !== activeSpeechId) return;
+        activeAudioEl = null;
+        onEnd?.();
+      };
+      audio.onerror = () => {
         if (speechId !== activeSpeechId) return;
         activeAudioEl = null;
         onStatus?.({
           state: "fallback",
           engine: "browser",
-          error: err?.message || "Gemini TTS request failed",
+          error: "Audio decode issue — used browser backup.",
+        });
+        speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
+      };
+      onStatus?.({
+        state: "playing",
+        engine: "kokoro",
+        voice: targetLabel,
+      });
+      audio.play().catch((playErr) => {
+        if (speechId !== activeSpeechId) return;
+        activeAudioEl = null;
+        onStatus?.({
+          state: "fallback",
+          engine: "browser",
+          error: playErr?.message || "Browser blocked audio playback",
         });
         speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
       });
-    return true;
-  }
+    })
+    .catch((err) => {
+      if (speechId !== activeSpeechId) return;
+      activeAudioEl = null;
+      onStatus?.({
+        state: "fallback",
+        engine: "browser",
+        error: err?.message || "Kokoro voice failed — used browser backup.",
+      });
+      speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
+    });
 
-  onStatus?.({
-    state: "fallback",
-    engine: "browser",
-    error: "No Gemini API key saved — playing built-in browser voice. Paste your key above for real sweet human voices!",
-  });
-  return speakViaSmoothBrowser(cleanText, settings, speechId, { onEnd });
+  return true;
 }
 
 /* ---------------- CLEAN DECK & MASTERY STATE ---------------- */
