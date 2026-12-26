@@ -1024,7 +1024,267 @@ export const DEMO_DECKS = [
       ],
     },
   },
+  {
+    key: "ks3-forces",
+    badge: "Middle / KS3",
+    tagline: "Speed formulas, balanced forces, energy transfers, and mass vs weight.",
+    starterMastery: {
+      "speed-distance-time": 26,
+      "balanced-forces": 34,
+      "friction-drag": 58,
+      "energy-stores": 84,
+      "mass-vs-weight": 22,
+    },
+    sampleNotes: `Forces, Speed & Energy (Middle School / KS3)
+- Speed = Distance ÷ Time; use a distance-time graph where a flat horizontal line means stationary.
+- Balanced forces cause zero change in motion (object stays still or moves at constant speed); unbalanced forces cause acceleration.
+- Friction and air resistance always act in the opposite direction to movement and transfer kinetic energy to thermal energy.
+- Energy cannot be created or destroyed, only transferred between stores (kinetic, gravitational, thermal, chemical).
+- Mass is measured in kg and stays the same everywhere; Weight is a force measured in Newtons (Weight = Mass × Gravity).`,
+    data: {
+      deck_title: "Forces, Speed & Energy",
+      subject: "Science / Physics",
+      level: "Middle/KS3",
+      elevator_pitch: [
+        "Speed = Distance ÷ Time — and on a distance-time graph, a flat line means stopped.",
+        "Balanced forces mean constant speed or stopped; unbalanced forces make things speed up, slow down, or turn.",
+        "Energy is never created or destroyed — it only shifts between stores like kinetic and thermal.",
+        "Mass (kg) stays the same everywhere, while Weight (Newtons) changes with gravity.",
+      ],
+      concepts: [
+        {
+          id: "speed-distance-time",
+          title: "Speed = Distance ÷ Time",
+          summary_simple: "Speed tells you how far something travels in one second or one hour: divide distance by time!",
+          summary_standard: "Calculate average speed by dividing total distance travelled by time taken (m/s or km/h).",
+          summary_exam: "Apply v = d / t with consistent SI units (metres and seconds); steeper distance-time gradient indicates greater speed.",
+          common_trap: "Multiplying distance by time instead of dividing distance by time.",
+          questions: [
+            {
+              prompt: "A runner covers 100 metres in 20 seconds. What is their average speed?",
+              options: ["2,000 m/s", "5 m/s", "0.2 m/s", "80 m/s"],
+              correct_index: 1,
+              explanation: "Speed = Distance ÷ Time = 100 ÷ 20 = 5 m/s.",
+            },
+          ],
+        },
+        {
+          id: "balanced-forces",
+          title: "Balanced vs Unbalanced Forces",
+          summary_simple: "In tug-of-war, if both sides pull equally, nothing changes; if one pulls harder, it speeds up that way!",
+          summary_standard: "Balanced forces (resultant force = 0 N) keep an object stationary or at constant speed; unbalanced forces cause acceleration.",
+          summary_exam: "When resultant force is zero, velocity remains constant; a non-zero resultant force produces acceleration in its direction.",
+          common_trap: "Thinking a moving car at steady speed needs a bigger forward force than backward force.",
+          questions: [
+            {
+              prompt: "What happens when the forward force on a bike equals the air resistance and friction?",
+              options: [
+                "It immediately stops",
+                "It keeps moving at a constant speed",
+                "It speeds up forever",
+                "It moves backwards",
+              ],
+              correct_index: 1,
+              explanation: "Equal opposite forces are balanced, so velocity stays constant.",
+            },
+          ],
+        },
+        {
+          id: "mass-vs-weight",
+          title: "Mass vs Weight",
+          summary_simple: "Mass is how much 'stuff' is inside you (kg). Weight is how hard gravity pulls on you (Newtons)!",
+          summary_standard: "Mass (kg) is constant everywhere, whereas Weight (N) is the gravitational pull: Weight = Mass × g.",
+          summary_exam: "Distinguish scalar mass (kg) from vector gravitational force weight (W = mg, measured in N with a newtonmeter).",
+          common_trap: "Saying your mass changes on the Moon — only your weight changes!",
+          questions: [
+            {
+              prompt: "If an astronaut travels from Earth to the Moon, what changes?",
+              options: [
+                "Their mass gets smaller",
+                "Their weight gets smaller, but mass stays the same",
+                "Both mass and weight double",
+                "Nothing changes",
+              ],
+              correct_index: 1,
+              explanation: "Moon gravity is weaker so weight (N) decreases, while mass (kg) stays unchanged.",
+            },
+          ],
+        },
+        {
+          id: "friction-drag",
+          title: "Friction & Air Resistance",
+          summary_simple: "Friction is the grip between surfaces rubbing together, and air resistance is air pushing back against moving objects.",
+          summary_standard: "Both friction and drag oppose motion, slowing objects down and heating surfaces.",
+          summary_exam: "Resistive forces act opposite to velocity and dissipate kinetic energy into the thermal store of surroundings.",
+          common_trap: "Forgetting that streamlining reduces air resistance (drag), not gravity.",
+          questions: [
+            {
+              prompt: "Which direction does friction always act?",
+              options: [
+                "The same way as movement",
+                "Opposite to the direction of movement",
+                "Straight upwards",
+                "Towards the North Pole",
+              ],
+              correct_index: 1,
+              explanation: "Friction always opposes motion between two surfaces.",
+            },
+          ],
+        },
+        {
+          id: "energy-stores",
+          title: "Energy Stores & Transfers",
+          summary_simple: "Energy is like money that can't vanish — it just moves from one pocket (store) to another!",
+          summary_standard: "Energy is conserved and shifts between kinetic, gravitational, elastic, chemical, and thermal stores.",
+          summary_exam: "State the law of conservation of energy: total energy in a closed system remains constant across mechanical, electrical, or heating pathways.",
+          common_trap: "Saying energy gets 'used up' instead of transferred to the thermal store of the surroundings.",
+          questions: [
+            {
+              prompt: "As a ball rolls downhill, which energy transfer happens?",
+              options: [
+                "Gravitational potential → Kinetic",
+                "Kinetic → Chemical",
+                "Energy is destroyed",
+                "Thermal → Nuclear",
+              ],
+              correct_index: 0,
+              explanation: "Losing height shifts energy from the gravitational store into the kinetic store.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    key: "alevel-calculus",
+    badge: "A-Level / AP / IB",
+    tagline: "Differentiation rules, chain & product rules, turning points, and integration.",
+    starterMastery: {
+      "chain-rule": 22,
+      "product-rule": 28,
+      "stationary-points": 54,
+      "power-rule": 88,
+      "integration-basics": 35,
+    },
+    sampleNotes: `Calculus — Derivatives & Chain Rule (A-Level / AP / IB)
+- Power Rule: d/dx (a·x^n) = a·n·x^(n-1); constants differentiate to 0.
+- Chain Rule: differentiate the outer function keeping the inner unchanged, then multiply by the derivative of the inner function: dy/dx = dy/du · du/dx.
+- Product Rule: d/dx (u·v) = u'v + uv'.
+- Stationary points occur where dy/dx = 0; classify with the second derivative d²y/dx² (> 0 minimum, < 0 maximum).
+- Integration is the reverse of differentiation: ∫ x^n dx = x^(n+1)/(n+1) + C (for n ≠ -1); never forget + C for indefinite integrals.`,
+    data: {
+      deck_title: "Calculus — Derivatives & Chain Rule",
+      subject: "Mathematics",
+      level: "A-Level/AP/IB",
+      elevator_pitch: [
+        "Power Rule: multiply by the old power, then subtract 1 from the power.",
+        "Chain Rule: differentiate the outside, leave the inside alone, then multiply by the inside's derivative.",
+        "Stationary points happen where dy/dx = 0; check d²y/dx² (> 0 is a minimum, < 0 is a maximum).",
+        "Never drop the constant of integration (+ C) on indefinite integrals!",
+      ],
+      concepts: [
+        {
+          id: "chain-rule",
+          title: "The Chain Rule",
+          summary_simple: "Peel an onion layer by layer: differentiate the outside shell first, then multiply by the derivative of what's inside!",
+          summary_standard: "For composite functions f(g(x)), multiply f'(g(x)) by g'(x): dy/dx = (dy/du)(du/dx).",
+          summary_exam: "Apply dy/dx = dy/du · du/dx rigorously to nested algebraic, trigonometric, and exponential composites.",
+          common_trap: "Differentiating the outer function and forgetting to multiply by the derivative of the inner expression.",
+          questions: [
+            {
+              prompt: "What is the derivative of y = (3x + 1)⁴?",
+              options: [
+                "4(3x + 1)³",
+                "12(3x + 1)³",
+                "12(3x + 1)⁴",
+                "3(3x + 1)³",
+              ],
+              correct_index: 1,
+              explanation: "Outer gives 4(3x + 1)³, multiplied by inner derivative 3 gives 12(3x + 1)³.",
+            },
+          ],
+        },
+        {
+          id: "product-rule",
+          title: "The Product Rule",
+          summary_simple: "When two x-parts are multiplied together, differentiate one at a time and add the two results!",
+          summary_standard: "If y = u·v, then dy/dx = u(dv/dx) + v(du/dx).",
+          summary_exam: "For y = u(x)v(x), evaluate dy/dx = u'v + uv' and factor common exponential or algebraic terms to locate roots.",
+          common_trap: "Multiplying u' and v' directly instead of summing u'v + uv'.",
+          questions: [
+            {
+              prompt: "Which formula correctly gives d/dx [u(x)·v(x)]?",
+              options: ["u' · v'", "u'v + uv'", "u'v - uv'", "(u'v - uv') / v²"],
+              correct_index: 1,
+              explanation: "The Product Rule is u'v + uv'.",
+            },
+          ],
+        },
+        {
+          id: "integration-basics",
+          title: "Indefinite Integration (+ C)",
+          summary_simple: "Integration runs differentiation backwards: add 1 to the power, divide by the new power, and always add + C!",
+          summary_standard: "∫ xⁿ dx = xⁿ⁺¹ / (n + 1) + C for all n ≠ -1.",
+          summary_exam: "Evaluate antiderivatives using the reverse power rule, retaining the arbitrary constant C unless definite bounds or boundary conditions are supplied.",
+          common_trap: "Forgetting the constant of integration + C or applying the power rule to x⁻¹ (which integrates to ln|x|).",
+          questions: [
+            {
+              prompt: "What is ∫ 3x² dx?",
+              options: ["6x + C", "x³ + C", "3x³ + C", "x³"],
+              correct_index: 1,
+              explanation: "Raise power 2 → 3 and divide 3 by 3 to get x³, plus constant C.",
+            },
+          ],
+        },
+        {
+          id: "stationary-points",
+          title: "Stationary Points & d²y/dx²",
+          summary_simple: "A curve is flat at hills and valleys (slope = 0). The second derivative tells you if it's a valley (+) or hilltop (-)!",
+          summary_standard: "Solve dy/dx = 0 to locate stationary points; use d²y/dx² > 0 for a local minimum and d²y/dx² < 0 for a local maximum.",
+          summary_exam: "Establish stationary coordinates via f'(x) = 0 and justify nature using f''(x) or sign change of f'(x) when f''(x) = 0.",
+          common_trap: "Thinking d²y/dx² > 0 means a maximum — positive curvature curves UP like a cup (minimum)!",
+          questions: [
+            {
+              prompt: "At a point where dy/dx = 0 and d²y/dx² = -6, the point is a:",
+              options: [
+                "Local minimum",
+                "Local maximum",
+                "Vertical asymptote",
+                "x-intercept",
+              ],
+              correct_index: 1,
+              explanation: "Negative second derivative means concave down, so it is a local maximum.",
+            },
+          ],
+        },
+        {
+          id: "power-rule",
+          title: "The Power Rule",
+          summary_simple: "Bring the power down to the front to multiply, then drop the power by 1!",
+          summary_standard: "d/dx (axⁿ) = anxⁿ⁻¹; rewrite roots and fractions as fractional or negative indices first.",
+          summary_exam: "Convert surds and reciprocals to index form (e.g., 1/√x = x⁻¹/²) before applying d/dx(xⁿ) = nxⁿ⁻¹.",
+          common_trap: "Forgetting to rewrite 1/x² as x⁻² before differentiating.",
+          questions: [
+            {
+              prompt: "What is the derivative of f(x) = 5x³ + 7?",
+              options: ["15x² + 7", "15x²", "5x²", "15x³"],
+              correct_index: 1,
+              explanation: "5 × 3 = 15, power drops 3 → 2, and the constant 7 differentiates to 0.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
+
+export function getDemoDeckForLevel(levelId) {
+  return (
+    DEMO_DECKS.find((d) => d.data.level === levelId) ||
+    DEMO_DECKS.find((d) => d.key === "gcse-biology") ||
+    DEMO_DECKS[0]
+  );
+}
 
 export function findMatchingDemoDeck(notesText) {
   const norm = String(notesText || "").trim().toLowerCase();

@@ -472,9 +472,9 @@ export default function ImportTab({
           </form>
         )}
 
-        {/* 3 Clean Starter Packs */}
+        {/* 3 Featured Starter Packs */}
         <div className="grid gap-3 md:grid-cols-3">
-          {DEMO_DECKS.map((demo) => (
+          {DEMO_DECKS.slice(0, 3).map((demo) => (
             <button
               key={demo.key}
               type="button"

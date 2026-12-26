@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { ACADEMIC_LEVELS, getLevelMeta } from "./data/levels";
+import { getDemoDeckForLevel } from "./data/demoDecks";
 import {
   buildWeeklyHomeworkTasks,
   DEFAULT_VOICE_SETTINGS,
@@ -137,19 +138,44 @@ export default function App() {
 
   function handleSaveLevel(nextLevel = pendingLevel) {
     const meta = getLevelMeta(nextLevel);
-    setState((prev) => ({
-      ...prev,
-      level: nextLevel,
-      decks: (prev.decks || []).map((d) =>
-        d.id === prev.activeDeckId ? { ...d, level: nextLevel } : d
-      ),
-    }));
+    const matchingDemo = getDemoDeckForLevel(nextLevel);
+    let chosenTitle = matchingDemo.data.deck_title;
+
+    setState((prev) => {
+      const targetId = `deck-${matchingDemo.key}`;
+      const existingForLevel =
+        (prev.decks || []).find((d) => d.id === targetId) ||
+        (prev.decks || []).find(
+          (d) => d.level === nextLevel && d.deck_title === matchingDemo.data.deck_title
+        );
+      if (existingForLevel) {
+        chosenTitle = existingForLevel.deck_title;
+        return {
+          ...prev,
+          level: nextLevel,
+          activeDeckId: existingForLevel.id,
+        };
+      }
+      const hydrated = hydrateDeck(matchingDemo.data, {
+        starterMastery: matchingDemo.starterMastery,
+        id: targetId,
+      });
+      chosenTitle = hydrated.deck_title;
+      return {
+        ...prev,
+        level: nextLevel,
+        decks: [hydrated, ...(prev.decks || [])],
+        activeDeckId: hydrated.id,
+      };
+    });
+
+    setFocusConceptId(null);
     setPendingLevel(nextLevel);
     setLevelSavedFlash(true);
     setTimeout(() => setLevelSavedFlash(false), 1800);
     setToast({
       type: "emerald",
-      text: `Saved! Study level switched to ${meta.label}.`,
+      text: `Switched to ${meta.label} — loaded "${chosenTitle}"!`,
     });
   }
 
