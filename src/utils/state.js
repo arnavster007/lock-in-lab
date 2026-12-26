@@ -423,11 +423,61 @@ export function validateFriendlyMessage(text) {
   return { ok: true, clean };
 }
 
+export function getCurrentWeekInfo(now = new Date()) {
+  const d = new Date(now);
+  const day = d.getDay(); // 0=Sun..6=Sat
+  const diffToMon = (day === 0 ? -6 : 1) - day;
+  const monday = new Date(d);
+  monday.setDate(d.getDate() + diffToMon);
+  monday.setHours(0, 0, 0, 0);
+
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+
+  const fmt = (dt) =>
+    dt.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const weekId = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(
+    monday.getDate()
+  ).padStart(2, "0")}`;
+
+  const daysLeft = Math.max(0, 6 - (day === 0 ? 6 : day - 1));
+  return {
+    weekId,
+    rangeLabel: `${fmt(monday)} – ${fmt(sunday)}`,
+    dueLabel: daysLeft === 0 ? "Due tonight at 6:00 PM" : `Due Sunday (${daysLeft}d left)`,
+  };
+}
+
+export function buildWeeklyHomeworkTasks(deck, weekOffset = 0) {
+  const concepts = deck?.concepts || [];
+  if (concepts.length === 0) return [];
+  const codes = ["1A", "1B", "2A", "2B", "3A"];
+  const sorted = [...concepts].sort((a, b) => (a.mastery || 0) - (b.mastery || 0));
+  const rotated =
+    weekOffset > 0
+      ? [...sorted.slice(weekOffset % sorted.length), ...sorted.slice(0, weekOffset % sorted.length)]
+      : sorted;
+
+  return rotated.slice(0, 4).map((c, idx) => {
+    const q = c.questions?.[weekOffset % Math.max(1, c.questions?.length || 1)] || c.questions?.[0];
+    return {
+      id: `${deck.id}::${c.id}::w${weekOffset}`,
+      code: codes[idx] || `${idx + 1}A`,
+      conceptId: c.id,
+      title: c.title,
+      kind: idx < 3 ? "Compulsory" : "Target Boost",
+      concept: c,
+      question: q || null,
+    };
+  });
+}
+
 export function createInitialState() {
   const bioDeck = hydrateDeck(DEMO_DECKS[1].data, {
     starterMastery: DEMO_DECKS[1].starterMastery,
     id: "deck-gcse-biology",
   });
+  const week = getCurrentWeekInfo();
   return {
     level: "High/GCSE",
     decks: [bioDeck],
@@ -436,6 +486,11 @@ export function createInitialState() {
     friends: createInitialFriends(),
     messages: createInitialMessages(),
     chatEnabled: true,
+    homework: {
+      weekId: week.weekId,
+      weekOffset: 0,
+      completedTaskIds: [],
+    },
   };
 }
 

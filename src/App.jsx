@@ -4,6 +4,7 @@ import {
   Grid2X2,
   Zap,
   FileText,
+  CalendarCheck,
   Users,
   Wind,
   Mic,
@@ -12,7 +13,9 @@ import {
 } from "lucide-react";
 import { ACADEMIC_LEVELS, getLevelMeta } from "./data/levels";
 import {
+  buildWeeklyHomeworkTasks,
   DEFAULT_VOICE_SETTINGS,
+  getCurrentWeekInfo,
   getDeckStats,
   hydrateDeck,
   loadState,
@@ -22,17 +25,19 @@ import ImportTab from "./components/ImportTab";
 import HeatmapTab from "./components/HeatmapTab";
 import BlitzTab from "./components/BlitzTab";
 import CramSheetTab from "./components/CramSheetTab";
+import HomeworkTab from "./components/HomeworkTab";
 import FriendsTab from "./components/FriendsTab";
 import CalmAdviceTab from "./components/CalmAdviceTab";
 import VoiceSettingsModal from "./components/VoiceSettingsModal";
 
 const TABS = [
   { id: "scan", label: "1. Scan Test", icon: Camera },
-  { id: "grid", label: "2. My Heatmap", icon: Grid2X2 },
+  { id: "grid", label: "2. Heatmap", icon: Grid2X2 },
   { id: "practice", label: "3. Practice", icon: Zap },
   { id: "doc", label: "4. Revision Doc", icon: FileText },
-  { id: "friends", label: "5. Friends", icon: Users },
-  { id: "calm", label: "6. Calm Corner", icon: Wind },
+  { id: "homework", label: "5. Homework", icon: CalendarCheck },
+  { id: "friends", label: "6. Friends", icon: Users },
+  { id: "calm", label: "7. Calm", icon: Wind },
 ];
 
 export default function App() {
@@ -64,6 +69,62 @@ export default function App() {
   );
 
   const activeStats = useMemo(() => getDeckStats(activeDeck), [activeDeck]);
+
+  const currentWeek = useMemo(() => getCurrentWeekInfo(), []);
+  const homeworkState = useMemo(() => {
+    const hw = state.homework;
+    if (!hw || hw.weekId !== currentWeek.weekId) {
+      return { weekId: currentWeek.weekId, weekOffset: 0, completedTaskIds: [] };
+    }
+    return hw;
+  }, [state.homework, currentWeek.weekId]);
+
+  const homeworkRemaining = useMemo(() => {
+    const tasks = buildWeeklyHomeworkTasks(activeDeck, homeworkState.weekOffset);
+    const done = new Set(homeworkState.completedTaskIds || []);
+    return tasks.filter((t) => !done.has(t.id)).length;
+  }, [activeDeck, homeworkState]);
+
+  function handleCompleteHomeworkTask({ taskId, deckId, conceptId }) {
+    setState((prev) => {
+      const prevHw =
+        prev.homework && prev.homework.weekId === currentWeek.weekId
+          ? prev.homework
+          : { weekId: currentWeek.weekId, weekOffset: 0, completedTaskIds: [] };
+      const nextDone = Array.from(new Set([...(prevHw.completedTaskIds || []), taskId]));
+      return {
+        ...prev,
+        homework: { ...prevHw, completedTaskIds: nextDone },
+        decks: prev.decks.map((d) =>
+          d.id !== deckId
+            ? d
+            : {
+                ...d,
+                concepts: d.concepts.map((c) =>
+                  c.id !== conceptId
+                    ? c
+                    : { ...c, mastery: Math.min(100, Math.max(0, Number(c.mastery) || 0) + 30) }
+                ),
+              }
+        ),
+      };
+    });
+  }
+
+  function handleNewHomeworkSet() {
+    setState((prev) => {
+      const prevOffset = Number(prev.homework?.weekOffset) || 0;
+      return {
+        ...prev,
+        homework: {
+          weekId: currentWeek.weekId,
+          weekOffset: prevOffset + 1,
+          completedTaskIds: [],
+        },
+      };
+    });
+    setToast({ type: "emerald", text: "Fresh weekly homework set generated!" });
+  }
 
   const voiceSettings = {
     ...DEFAULT_VOICE_SETTINGS,
@@ -293,9 +354,9 @@ export default function App() {
             </div>
           </div>
 
-          {/* 6 Simple Numbered Step Tabs */}
+          {/* 7 Simple Numbered Step Tabs */}
           <nav
-            className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7"
             aria-label="Primary Tabs"
           >
             {TABS.map((tab) => {
@@ -307,6 +368,8 @@ export default function App() {
                   ? weakCount
                   : tab.id === "doc" && weakCount > 0
                   ? weakCount
+                  : tab.id === "homework" && homeworkRemaining > 0
+                  ? homeworkRemaining
                   : null;
 
               return (
@@ -314,7 +377,7 @@ export default function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                  className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-extrabold transition ${
                     isActive
                       ? "bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-md shadow-cyan-500/20"
                       : "border border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-600 hover:text-white"
@@ -416,6 +479,17 @@ export default function App() {
             level={state.level}
             voiceSettings={voiceSettings}
             onOpenVoiceSettings={() => setVoiceOpen(true)}
+          />
+        )}
+
+        {activeTab === "homework" && (
+          <HomeworkTab
+            deck={activeDeck}
+            level={state.level}
+            homeworkState={homeworkState}
+            voiceSettings={voiceSettings}
+            onCompleteTask={handleCompleteHomeworkTask}
+            onNewWeekSet={handleNewHomeworkSet}
           />
         )}
 
